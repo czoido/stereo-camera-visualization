@@ -67,3 +67,4 @@ DerivedData/
 /models/
 
 .venv/
+.DS_Store
