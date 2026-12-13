@@ -49,7 +49,7 @@ jobs:
 
       - name: Build with the viewer
         run: >-
-          conan build . --build=missing
+          conan build . --build=missing -s:h compiler.cppstd=17
           -c tools.system.package_manager:mode=install
           -c tools.system.package_manager:sudo=True
 
@@ -74,5 +74,5 @@ jobs:
       - name: Build and test without the viewer or model
         if: runner.os == 'Linux'
         run: |
-          conan build . --no-remote --build=missing -o "&:with_viewer=False" -o "&:with_model=False"
+          conan build . --no-remote --build=missing -s:h compiler.cppstd=17 -o "&:with_viewer=False" -o "&:with_model=False"
           ctest --preset conan-release --output-on-failure --no-tests=error

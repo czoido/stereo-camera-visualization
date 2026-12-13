@@ -36,7 +36,7 @@ conan profile detect --exist-ok
 conan export recipes/onnxruntime-cpu --version=1.24.4
 conan export recipes/onnxruntime-cpu --version=1.23.2
 conan export recipes/depth-anything-v2-small
-conan build . --build=missing
+conan build . --build=missing -s:h compiler.cppstd=17
 ctest --preset conan-release --output-on-failure --no-tests=error
 ```
 
