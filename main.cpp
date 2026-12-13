@@ -1,3 +1,4 @@
+#include "monocular_depth.hpp"
 #include "stereo_pair_processor.hpp"
 #include "stereo_simulation.hpp"
 #ifdef WITH_VIEWER
@@ -7,15 +8,21 @@
 #include <charconv>
 #include <filesystem>
 #include <iostream>
+#include <opencv2/imgcodecs.hpp>
 #include <opencv2/videoio.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
 
 namespace {
+enum class Source { Camera, Image, Stereo, Simulation };
+
 struct Options {
+    Source source = Source::Simulation;
     Scene scene = Scene::Layers;
-    std::optional<int> device;
+    int device = 0;
+    std::filesystem::path image;
+    std::filesystem::path model;
     std::filesystem::path calibration;
     int frames = 0;
 #ifdef WITH_VIEWER
@@ -28,10 +35,13 @@ struct Options {
 constexpr std::string_view usage = R"(Usage: stereo-camera-visualization [source] [options]
 
 Sources (select one)
+  --camera INDEX            Estimate relative depth from a regular webcam
+  --image PATH              Estimate relative depth from a single photo
   --simulate layers|wave    Animated stereo pair (default: layers)
   --stereo INDEX            Side-by-side stereo camera, left eye first
 
 Options
+  --model PATH              Depth Anything V2 Small ONNX file for --camera or --image
   --calibration DIR         Directory with intrinsics.yml and extrinsics.yml for --stereo
   --headless                Run without a display (defaults to one frame)
   --frames N                Stop after N frames
@@ -66,9 +76,16 @@ Options ParseOptions(int argc, char** argv)
                 options.scene = Scene::Wave;
             else if (scene != "layers")
                 throw std::invalid_argument("Expected --simulate layers or --simulate wave");
-        } else if (arg == "--stereo") {
+        } else if (arg == "--image") {
             ++sources;
+            options.source = Source::Image;
+            options.image = value();
+        } else if (arg == "--stereo" || arg == "--camera") {
+            ++sources;
+            options.source = arg == "--stereo" ? Source::Stereo : Source::Camera;
             options.device = ParseNumber(value(), 0);
+        } else if (arg == "--model") {
+            options.model = value();
         } else if (arg == "--calibration") {
             options.calibration = value();
         } else if (arg == "--headless") {
@@ -81,8 +98,10 @@ Options ParseOptions(int argc, char** argv)
     }
     if (sources > 1)
         throw std::invalid_argument("Choose only one input source");
-    if (!options.calibration.empty() && !options.device)
+    if (!options.calibration.empty() && options.source != Source::Stereo)
         throw std::invalid_argument("--calibration requires --stereo");
+    if (!options.model.empty() && options.source != Source::Camera && options.source != Source::Image)
+        throw std::invalid_argument("--model requires --camera or --image");
     if (options.headless && !options.frames)
         options.frames = 1;
     return options;
@@ -91,32 +110,43 @@ Options ParseOptions(int argc, char** argv)
 void Run(const Options& options)
 {
     std::optional<StereoSimulation> simulation;
-    std::optional<StereoPairProcessor> processor;
+    std::optional<StereoPairProcessor> stereo;
+    std::optional<MonocularDepth> mono;
     cv::VideoCapture camera;
-    if (options.device) {
-        processor.emplace(options.calibration.empty() ? std::filesystem::path(RESOURCE_DIR) : options.calibration);
-        if (!camera.open(*options.device))
-            throw std::runtime_error("Cannot open camera " + std::to_string(*options.device));
-    } else {
+    DepthFrame frame;
+    if (options.source == Source::Simulation) {
         simulation.emplace(options.scene);
-        processor.emplace(StereoSimulation::focal_length, StereoSimulation::baseline);
+        stereo.emplace(StereoSimulation::focal_length, StereoSimulation::baseline);
+    } else if (options.source == Source::Stereo) {
+        stereo.emplace(options.calibration.empty() ? std::filesystem::path(RESOURCE_DIR) : options.calibration);
+    } else {
+        mono.emplace(options.model.empty() ? std::filesystem::path(DEFAULT_MODEL) : options.model);
+        if (options.source == Source::Image) {
+            const auto image = cv::imread(options.image.string(), cv::IMREAD_COLOR);
+            if (image.empty())
+                throw std::runtime_error("Cannot read image " + options.image.string());
+            frame = mono->Process(image, false);
+        }
     }
+    if ((options.source == Source::Camera || options.source == Source::Stereo) && !camera.open(options.device))
+        throw std::runtime_error("Cannot open camera " + std::to_string(options.device));
 
 #ifdef WITH_VIEWER
     std::optional<OpenGLViewer> viewer;
     if (!options.headless)
-        viewer.emplace(RESOURCE_DIR, true);
+        viewer.emplace(RESOURCE_DIR, stereo.has_value());
 #endif
     int disparities = 48, block_size = 5;
-    DepthFrame frame;
     int count = 0;
     while (!options.frames || count < options.frames) {
-        cv::Mat input;
-        if (simulation)
-            input = simulation->Frame(count);
-        else if (!camera.read(input))
-            throw std::runtime_error("Cannot read a frame from the camera");
-        frame = processor->Process(input, disparities, block_size);
+        if (options.source != Source::Image) {
+            cv::Mat input;
+            if (simulation)
+                input = simulation->Frame(count);
+            else if (!camera.read(input))
+                throw std::runtime_error("Cannot read a frame from the camera");
+            frame = mono ? mono->Process(input, true) : stereo->Process(input, disparities, block_size);
+        }
         ++count;
 #ifdef WITH_VIEWER
         if (viewer) {

@@ -3,17 +3,28 @@ project(StereoCameraVisualization LANGUAGES CXX)
 
 option(WITH_VIEWER "Build the interactive OpenGL viewer" ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+if(WIN32)
+    add_compile_definitions(NOMINMAX)
+endif()
 
 find_package(OpenCV CONFIG REQUIRED)
+include(cmake/ONNXRuntime.cmake)
+set(model "${CMAKE_CURRENT_SOURCE_DIR}/models/depth-anything-v2-small.onnx")
 
 add_library(depth_core stereo_pair_processor.cpp stereo_simulation.cpp)
 target_compile_features(depth_core PUBLIC cxx_std_17)
 target_include_directories(depth_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(depth_core PUBLIC opencv_calib3d opencv_imgproc opencv_imgcodecs)
 
+add_library(depth_model monocular_depth.cpp)
+target_compile_features(depth_model PUBLIC cxx_std_17)
+target_include_directories(depth_model PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(depth_model PUBLIC opencv_imgproc onnxruntime::onnxruntime)
+
 add_executable(stereo-camera-visualization main.cpp)
-target_link_libraries(stereo-camera-visualization PRIVATE depth_core opencv_videoio)
+target_link_libraries(stereo-camera-visualization PRIVATE depth_core depth_model opencv_videoio)
 target_compile_definitions(stereo-camera-visualization PRIVATE
+    DEFAULT_MODEL="${model}"
     RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/resources"
 )
 set(resources intrinsics.yml extrinsics.yml)
@@ -32,6 +43,10 @@ endforeach()
 if(APPLE)
     target_link_options(stereo-camera-visualization PRIVATE
         "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
+elseif(WIN32)
+    add_custom_command(TARGET stereo-camera-visualization POST_BUILD COMMAND
+        ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:onnxruntime::onnxruntime>
+        $<TARGET_FILE_DIR:stereo-camera-visualization> VERBATIM)
 endif()
 
 include(CTest)
@@ -43,5 +58,11 @@ if(BUILD_TESTING)
     add_test(NAME simulate_layers COMMAND stereo-camera-visualization --headless --simulate layers --frames 3)
     add_test(NAME simulate_wave COMMAND stereo-camera-visualization --headless --simulate wave --frames 3)
     add_test(NAME reject_bad_frames COMMAND stereo-camera-visualization --headless --frames -1)
-    set_tests_properties(reject_bad_frames PROPERTIES WILL_FAIL TRUE)
+    add_test(NAME reject_missing_model COMMAND stereo-camera-visualization --headless --image missing.png --model missing.onnx)
+    add_test(NAME reject_mixed_sources COMMAND stereo-camera-visualization --headless --image missing.png --simulate wave)
+    set_tests_properties(reject_bad_frames reject_missing_model reject_mixed_sources PROPERTIES WILL_FAIL TRUE)
+    add_executable(monocular_test tests/monocular_test.cpp)
+    target_link_libraries(monocular_test PRIVATE depth_model depth_core)
+    add_test(NAME monocular_depth COMMAND monocular_test "${model}")
+    set_tests_properties(monocular_depth PROPERTIES SKIP_RETURN_CODE 77)
 endif()
