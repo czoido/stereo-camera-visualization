@@ -42,7 +42,9 @@ ctest --preset conan-release --output-on-failure --no-tests=error
 
 On Linux the viewer needs X11, OpenGL and GLU development packages. To let Conan install missing system packages, append `-c tools.system.package_manager:mode=install -c tools.system.package_manager:sudo=True` to the build command. To omit the viewer and its dependencies, append `-o "&:with_viewer=False"` instead.
 
-The export commands copy the [local recipes](recipes) into your Conan cache. Run them once and whenever the recipes change. The build downloads and verifies only the [Microsoft CPU binaries](https://github.com/microsoft/onnxruntime/releases) for your target. Intel Macs use ONNX Runtime 1.23.2. Apple Silicon, Linux and Windows use 1.24.4. The first build may compile OpenCV from source.
+The export commands copy the [local recipes](recipes) into your Conan cache. Run them once and whenever the recipes change. The build downloads and verifies only the [Microsoft CPU binaries](https://github.com/microsoft/onnxruntime/releases) for your target. The first build may compile OpenCV from source.
+
+The ONNX Runtime packages cover x86-64 and ARM64. Intel Macs use 1.23.2 and require macOS 13.4 or newer. Apple Silicon requires macOS 14 or newer. Apple Silicon, Linux and Windows use 1.24.4. On Linux the prebuilt libraries require glibc 2.27 or newer and libstdc++ with `GLIBCXX_3.4.22` support.
 
 Conan also verifies and caches the [quantized ONNX model](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. For simulations, calibrated stereo or a local model, append `-o "&:with_model=False"` to skip this download. Pass `--model PATH` with `--image`, `--video` or `--camera` to select a compatible file at runtime. Inference works offline.
 
