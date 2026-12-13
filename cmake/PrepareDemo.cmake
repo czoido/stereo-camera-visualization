@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-# Video by Olia Danilevich via Pexels, as credited in the Conan pose estimation tutorial.
+# Video by Olia Danilevich via Pexels.
 # Keep the source clip and its local conversion out of the repository.
 find_program(ffmpeg NAMES ffmpeg REQUIRED)
 set(revision 7dde8189b55ec05694671da9eb08a15ff6d3d111)
