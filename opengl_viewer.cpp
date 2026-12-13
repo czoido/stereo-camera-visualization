@@ -6,9 +6,9 @@
 //
 
 #include "opengl_viewer.hpp"
+#include "depth_frame.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <stdexcept>
@@ -233,7 +233,7 @@ void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point
         const auto* colors = camera_image.ptr<cv::Vec3b>(y);
         for (int x = 0; x < point_cloud.cols; ++x) {
             const auto& p = points[x];
-            if (p[2] <= 0 || !std::isfinite(p[0]) || !std::isfinite(p[1]) || !std::isfinite(p[2]))
+            if (!ValidPoint(p))
                 continue;
 
             const auto& bgr = colors[x];

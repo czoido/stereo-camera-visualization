@@ -24,6 +24,7 @@ struct Options {
     std::filesystem::path image;
     std::filesystem::path model;
     std::filesystem::path calibration;
+    std::filesystem::path output;
     int frames = 0;
 #ifdef WITH_VIEWER
     bool headless = false;
@@ -45,6 +46,7 @@ Options
   --calibration DIR         Directory with intrinsics.yml and extrinsics.yml for --stereo
   --headless                Run without a display (defaults to one frame)
   --frames N                Stop after N frames
+  --output DIR              Save the last color.png, depth.png and cloud.ply
   --help                    Show this help
 )";
 
@@ -92,6 +94,8 @@ Options ParseOptions(int argc, char** argv)
             options.headless = true;
         } else if (arg == "--frames") {
             options.frames = ParseNumber(value(), 1);
+        } else if (arg == "--output") {
+            options.output = value();
         } else {
             throw std::invalid_argument("Unknown option: " + std::string(arg));
         }
@@ -158,7 +162,11 @@ void Run(const Options& options)
         }
 #endif
     }
-    std::cout << "Processed " << count << " frame(s) at " << frame.color.cols << "x" << frame.color.rows << '\n';
+    const auto units = mono ? "relative" : simulation ? "meters" : "calibration units";
+    if (!options.output.empty())
+        frame.Save(options.output, units);
+    std::cout << "Processed " << (options.source == Source::Image ? 1 : count) << " frame(s) at "
+              << frame.color.cols << "x" << frame.color.rows << " (" << units << ")\n";
 }
 } // namespace
 
