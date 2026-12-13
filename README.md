@@ -6,7 +6,7 @@ Turn video, photos or a webcam feed into an interactive 3D point cloud. [Depth A
 
 **[Watch the dance demo](media/dance.mp4?raw=true)** · 7.2 seconds · 720p · 25 fps · silent
 
-The viewer rendered all 180 frames from [Olia Danilevich's footage on Pexels](https://www.pexels.com/video/street-girl-dancing-dance-4540332/), as credited in the [Conan example](https://blog.conan.io/2023/05/11/tensorflow-lite-cpp-mobile-ml-guide.html#fnref:1). The source footage is covered by the [Pexels License](https://www.pexels.com/license/) and [terms of service](https://www.pexels.com/terms-of-service/). The repository includes the rendered video and its animated preview. The source clip stays in your local build directory.
+The viewer rendered all 180 frames from [Olia Danilevich's footage on Pexels](https://www.pexels.com/video/street-girl-dancing-dance-4540332/). The source footage is covered by the [Pexels License](https://www.pexels.com/license/) and [terms of service](https://www.pexels.com/terms-of-service/). The repository includes the rendered video and its animated preview. The source clip stays in your local build directory.
 
 ## Build
 
