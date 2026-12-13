@@ -70,6 +70,14 @@ if(BUILD_TESTING)
     if(EXISTS "${model}")
         add_test(NAME image_to_cloud COMMAND stereo-camera-visualization
             --headless --image "${sample}" --output sample-output)
+        add_executable(video_fixture tests/video_fixture.cpp)
+        target_link_libraries(video_fixture PRIVATE depth_core opencv_videoio)
+        add_test(NAME create_video COMMAND video_fixture)
+        set_tests_properties(create_video PROPERTIES FIXTURES_SETUP clip)
+        add_test(NAME video_to_cloud COMMAND stereo-camera-visualization
+            --headless --video simulation.avi --frames 5)
+        set_tests_properties(video_to_cloud PROPERTIES FIXTURES_REQUIRED clip
+            PASS_REGULAR_EXPRESSION "Processed 3 frame")
     endif()
     add_test(NAME simulate_layers COMMAND stereo-camera-visualization --headless --simulate layers --frames 3)
     add_test(NAME simulate_wave COMMAND stereo-camera-visualization --headless --simulate wave --frames 3)
