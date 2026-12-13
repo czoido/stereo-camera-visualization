@@ -1,15 +1,47 @@
-cmake_minimum_required(VERSION 3.0)
-project(StereoCameraVisualization)
+cmake_minimum_required(VERSION 3.24)
+project(StereoCameraVisualization LANGUAGES CXX)
 
+option(WITH_VIEWER "Build the interactive OpenGL viewer" ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-include(${CMAKE_BINARY_DIR}/conanbuildinfo.cmake)
-conan_basic_setup()
+find_package(OpenCV CONFIG REQUIRED)
 
-add_executable(stereo-camera-visualization main.cpp opengl_camera.cpp opengl_shader.cpp opengl_viewer.cpp stereo_pair_processor.cpp intrinsics.yml extrinsics.yml Info.plist point_cloud.vs point_cloud.fs camera_render.vs camera_render.fs conanfile.txt )
+add_library(depth_core stereo_pair_processor.cpp stereo_simulation.cpp)
+target_compile_features(depth_core PUBLIC cxx_std_17)
+target_include_directories(depth_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(depth_core PUBLIC opencv_calib3d opencv_imgproc opencv_imgcodecs)
 
-set_property(TARGET stereo-camera-visualization PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/res")
+add_executable(stereo-camera-visualization main.cpp)
+target_link_libraries(stereo-camera-visualization PRIVATE depth_core opencv_videoio)
+target_compile_definitions(stereo-camera-visualization PRIVATE
+    RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/resources"
+)
+set(resources intrinsics.yml extrinsics.yml)
+if(WITH_VIEWER)
+    find_package(glfw3 CONFIG REQUIRED)
+    find_package(GLEW REQUIRED)
+    find_package(glm CONFIG REQUIRED)
+    target_sources(stereo-camera-visualization PRIVATE opengl_camera.cpp opengl_shader.cpp opengl_viewer.cpp)
+    target_link_libraries(stereo-camera-visualization PRIVATE glfw GLEW::GLEW glm::glm)
+    target_compile_definitions(stereo-camera-visualization PRIVATE WITH_VIEWER)
+    list(APPEND resources point_cloud.vs point_cloud.fs camera_render.vs camera_render.fs)
+endif()
+foreach(resource IN LISTS resources)
+    configure_file("${resource}" "resources/${resource}" COPYONLY)
+endforeach()
+if(APPLE)
+    target_link_options(stereo-camera-visualization PRIVATE
+        "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
+endif()
 
-set_target_properties(stereo-camera-visualization PROPERTIES CXX_STANDARD 11)
-
-
-target_link_libraries(stereo-camera-visualization ${CONAN_LIBS})
+include(CTest)
+if(BUILD_TESTING)
+    add_executable(stereo_test tests/stereo_test.cpp)
+    target_link_libraries(stereo_test PRIVATE depth_core)
+    target_compile_definitions(stereo_test PRIVATE RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/resources")
+    add_test(NAME stereo_geometry COMMAND stereo_test)
+    add_test(NAME simulate_layers COMMAND stereo-camera-visualization --headless --simulate layers --frames 3)
+    add_test(NAME simulate_wave COMMAND stereo-camera-visualization --headless --simulate wave --frames 3)
+    add_test(NAME reject_bad_frames COMMAND stereo-camera-visualization --headless --frames -1)
+    set_tests_properties(reject_bad_frames PROPERTIES WILL_FAIL TRUE)
+endif()

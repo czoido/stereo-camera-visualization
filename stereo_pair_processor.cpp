@@ -1,162 +1,144 @@
-//
-//  stereo_pair_processor.cpp
-//  stereo-visualization
-//
-//  Created by Carlos Zoido on 09/01/2019.
-//
-
 #include "stereo_pair_processor.hpp"
 
-StereoPairProcessor::~StereoPairProcessor(void)
+#include <cmath>
+#include <limits>
+#include <opencv2/imgproc.hpp>
+#include <stdexcept>
+#include <string>
+
+namespace {
+constexpr double camera_scale = 0.25;
+
+cv::FileStorage OpenCalibration(const std::filesystem::path& path)
 {
+    cv::FileStorage file(path.string(), cv::FileStorage::READ);
+    if (!file.isOpened())
+        throw std::runtime_error("Cannot open calibration file " + path.string());
+    return file;
 }
 
-StereoPairProcessor::StereoPairProcessor(const std::string& intrinsic_filename,const std::string& extrinsic_filename, const bool show_windows):
-                                                            intrinsic_filename_(intrinsic_filename),
-                                                            extrinsic_filename_(extrinsic_filename),
-                                                            show_windows_(show_windows)
+cv::Mat ReadMatrix(const cv::FileStorage& file, const std::string& key)
 {
-    if (show_windows_) {
-        cv::namedWindow("camara",cv::WINDOW_KEEPRATIO);
-        cv::namedWindow("disparity",cv::WINDOW_AUTOSIZE);
-        
-        cv::createTrackbar( "trackbar num disparities", "disparity", &num_disparities_, disparities_max_,
-                           +[](int value, void* userdata)
-                           {
-                               static_cast<StereoPairProcessor*>(userdata)->on_trackbar_number_disparities(value);
-                           },
-                           this
-                           );
-        
-        cv::createTrackbar( "trackbar block size", "disparity", &block_size_, block_size_max_,
-                           +[](int value, void* userdata)
-                           {
-                               static_cast<StereoPairProcessor*>(userdata)->on_trackbar_disparity_window_size(value);
-                           },
-                           this
-                           );
+    cv::Mat matrix;
+    file[key] >> matrix;
+    if (matrix.empty() || matrix.channels() != 1 || !cv::checkRange(matrix))
+        throw std::runtime_error("Missing or invalid calibration matrix " + key);
+    matrix.convertTo(matrix, CV_64F);
+    return matrix;
+}
+} // namespace
 
-    }
-    InitMatrices();
+StereoPairProcessor::StereoPairProcessor(double focal_length, double baseline)
+    : focal_length_(focal_length), baseline_(baseline)
+{
+    if (!std::isfinite(focal_length) || !std::isfinite(baseline) || focal_length <= 0 || baseline <= 0)
+        throw std::invalid_argument("Focal length and baseline must be finite and positive");
 }
 
-void StereoPairProcessor::on_trackbar_number_disparities(int value)
+StereoPairProcessor::StereoPairProcessor(const std::filesystem::path& calibration_dir)
 {
-    std::cout << "new number of disparities: " << num_disparities_ << std::endl;
-    if (num_disparities_<1)
-        num_disparities_ = 1;
-}
-
-void StereoPairProcessor::on_trackbar_disparity_window_size(int value)
-{
-    block_size_ = (block_size_ % 2 == 1) ?  block_size_: block_size_+1;
-    std::cout << "new block size: " << block_size_ << std::endl;
-}
-
-void StereoPairProcessor::InitMatrices() {
-    if( !intrinsic_filename_.empty())
-    {
-        cv::FileStorage intrinsic_parameters_file(intrinsic_filename_, cv::FileStorage::READ);
-        if(!intrinsic_parameters_file.isOpened())
-        {
-            std::cout << "failed to open: " << intrinsic_filename_ << std::endl;
+    try {
+        auto intrinsics = OpenCalibration(calibration_dir / "intrinsics.yml");
+        auto extrinsics = OpenCalibration(calibration_dir / "extrinsics.yml");
+        for (int i = 0; i < 2; ++i) {
+            const auto eye = std::to_string(i + 1);
+            auto& camera = camera_[i];
+            camera = ReadMatrix(intrinsics, "M" + eye);
+            if (camera.size() != cv::Size(3, 3) || camera.at<double>(0, 0) <= 0 ||
+                camera.at<double>(1, 1) <= 0 || camera.at<double>(2, 0) != 0 ||
+                camera.at<double>(2, 1) != 0 || camera.at<double>(2, 2) != 1)
+                throw std::runtime_error("Invalid intrinsic matrix M" + eye);
+            camera.rowRange(0, 2) *= camera_scale;
+            distortion_[i] = ReadMatrix(intrinsics, "D" + eye);
+            const int count = distortion_[i].checkVector(1);
+            if (count != 4 && count != 5 && count != 8 && count != 12 && count != 14)
+                throw std::runtime_error("Invalid distortion coefficients D" + eye);
         }
-        intrinsic_parameters_file["M1"] >> cam_mat_left_;
-        intrinsic_parameters_file["D1"] >> cam_distort_left_;
-        intrinsic_parameters_file["M2"] >> cam_mat_right_;
-        intrinsic_parameters_file["D2"] >> cam_distort_right_;
-        cam_mat_left_ *= scale_;
-        cam_mat_right_ *= scale_;
-    }
-    if( !extrinsic_filename_.empty()) {
-        cv::FileStorage extrinsic_parameters_file(extrinsic_filename_, cv::FileStorage::READ);
-        if(!extrinsic_parameters_file.isOpened())
-        {
-            std::cout << "failed to open: " << extrinsic_filename_ << std::endl;
-        }
-        extrinsic_parameters_file["R"] >> rot_mat_left_to_right_;
-        extrinsic_parameters_file["T"] >> trans_vec_left_to_right_;
+        rotation_ = ReadMatrix(extrinsics, "R");
+        translation_ = ReadMatrix(extrinsics, "T");
+        if (rotation_.size() != cv::Size(3, 3) || std::abs(cv::determinant(rotation_) - 1) > 1e-3 ||
+            cv::norm(rotation_.t() * rotation_ - cv::Mat::eye(3, 3, CV_64F)) > 1e-3)
+            throw std::runtime_error("Invalid rotation matrix R");
+        if (translation_.checkVector(1) != 3 || translation_.at<double>(0) >= 0)
+            throw std::runtime_error("Expected a left-to-right translation vector T with negative X");
+        translation_ = translation_.reshape(1, 3);
+    } catch (const cv::Exception& error) {
+        throw std::runtime_error("Invalid calibration in " + calibration_dir.string() + ": " + error.what());
     }
 }
 
-std::tuple<cv::Mat, cv::Mat> StereoPairProcessor::CalcPointCloud(const cv::Mat& stereo_camera_frame) {
+void StereoPairProcessor::PrepareGeometry(cv::Size size)
+{
+    if (prepared_size_ == size)
+        return;
 
-    if (show_windows_)
-        imshow("camara", stereo_camera_frame);
-    
-    // extract left and right images
-    int startX=0;
-    int startY=0;
-    int width=stereo_camera_frame.size().width/2;
-    int height=stereo_camera_frame.size().height;
-    cv::Mat left_image_roi(stereo_camera_frame, cv::Rect(startX,startY,width,height));
-    cv::Mat left_image;
-    left_image_roi.copyTo(left_image);
-    startX=startX+width;
-    startY=0;
-    cv::Mat right_image_roi(stereo_camera_frame, cv::Rect(startX,startY,width,height));
-    cv::Mat right_image;
-    right_image_roi.copyTo(right_image);
-
-    // scale images
-    if (scale_ != 1.f)
-    {
-        cv::Mat temp1, temp2;
-        int method = scale_ < 1 ? cv::INTER_AREA : cv::INTER_CUBIC;
-        resize(left_image, temp1, cv::Size(), scale_, scale_, method);
-        left_image = temp1;
-        resize(right_image, temp2, cv::Size(), scale_, scale_, method);
-        right_image = temp2;
+    if (camera_[0].empty()) {
+        // With coincident principal points, Z = focal_length * baseline / disparity.
+        reprojection_ = cv::Mat(cv::Matx44d(
+            1, 0, 0, -(size.width - 1) * 0.5,
+            0, 1, 0, -(size.height - 1) * 0.5,
+            0, 0, 0, focal_length_,
+            0, 0, 1 / baseline_, 0));
+    } else {
+        cv::Mat rectification[2], projection[2];
+        cv::stereoRectify(camera_[0], distortion_[0], camera_[1], distortion_[1], size,
+                          rotation_, translation_, rectification[0], rectification[1],
+                          projection[0], projection[1], reprojection_, cv::CALIB_ZERO_DISPARITY);
+        if (!cv::checkRange(reprojection_) || projection[1].at<double>(0, 3) >= 0)
+            throw std::runtime_error("Calibration must describe a horizontal stereo pair");
+        for (int i = 0; i < 2; ++i)
+            cv::initUndistortRectifyMap(camera_[i], distortion_[i], rectification[i], projection[i],
+                                        size, CV_32FC2, map_[i], cv::noArray());
     }
-    
-    // calculate correction maps if they are not previously calculated
-    cv::Size img_size = left_image.size();
-    if (map_left1_.empty()) {
-        cv::Rect roi1, roi2;
-        stereoRectify( cam_mat_left_, cam_distort_left_, cam_mat_right_, cam_distort_right_, img_size, rot_mat_left_to_right_, trans_vec_left_to_right_, rectification_transform_left_, rectification_transform_right_, projection_matrix_left_, projection_matrix_right_, disparity_to_depth_mapping_, cv::CALIB_ZERO_DISPARITY,-1, img_size, &roi1, &roi2 );
+    prepared_size_ = size;
+}
 
-        initUndistortRectifyMap(cam_mat_left_, cam_distort_left_, rectification_transform_left_, projection_matrix_left_, img_size, CV_16SC2, map_left1_, map_left2_);
-        initUndistortRectifyMap(cam_mat_right_, cam_distort_right_, rectification_transform_right_, projection_matrix_right_, img_size, CV_16SC2, map_right1_, map_right2_);
+DepthFrame StereoPairProcessor::Process(const cv::Mat& pair, int num_disparities, int block_size)
+{
+    if (pair.empty() || pair.dims != 2 || pair.type() != CV_8UC3 || pair.cols % 2 != 0)
+        throw std::invalid_argument("Expected a non-empty, even-width, side-by-side 8-bit BGR pair");
+    if (num_disparities <= 0 || num_disparities % 16 != 0 || num_disparities > 2048)
+        throw std::invalid_argument("Disparity count must be a positive multiple of 16 up to 2048");
+    if (block_size <= 0 || block_size > 15 || block_size % 2 == 0)
+        throw std::invalid_argument("Block size must be odd and between 1 and 15");
+
+    const int width = pair.cols / 2;
+    cv::Size size(width, pair.rows);
+    if (!camera_[0].empty())
+        size = cv::Size(cvRound(width * camera_scale), cvRound(pair.rows * camera_scale));
+    if (size.width <= num_disparities + block_size / 2 || size.height < block_size)
+        throw std::invalid_argument("Stereo images are too small for this disparity count and block size");
+    PrepareGeometry(size);
+
+    cv::Mat eyes[] = {pair.colRange(0, width), pair.colRange(width, pair.cols)};
+    if (!camera_[0].empty()) {
+        for (int i = 0; i < 2; ++i) {
+            cv::Mat scaled;
+            cv::resize(eyes[i], scaled, size, 0, 0, cv::INTER_AREA);
+            cv::remap(scaled, eyes[i], map_[i], cv::noArray(), cv::INTER_LINEAR);
+        }
     }
-    
-    // remap images
-    cv::Mat left_image_remap, right_image_remap;
-    remap(left_image, left_image_remap, map_left1_, map_left2_, cv::INTER_LINEAR);
-    remap(right_image, right_image_remap, map_right1_, map_right2_, cv::INTER_LINEAR);
-    left_image = left_image_remap;
-    right_image = right_image_remap;
-    
 
-    // run the the modified H. Hirschmuller algorithm
-    //MODE_SGBM = 0,
-    //MODE_HH = 1,
-    //MODE_SGBM_3WAY = 2,
-    //MODE_HH4 = 3
-    if (stereo_algorithm_ == nullptr) {
-        stereo_algorithm_ = cv::StereoSGBM::create();
-        int stereo_mode = cv::StereoSGBM::MODE_SGBM;
-        int num_channels = left_image.channels();
-        stereo_algorithm_->setNumDisparities(16*num_disparities_);
-        stereo_algorithm_->setBlockSize(block_size_);
-        stereo_algorithm_->setP1(8*num_channels*block_size_*block_size_);
-        stereo_algorithm_->setP2(32*num_channels*block_size_*block_size_);
-        stereo_algorithm_->setDisp12MaxDiff(-1);
-        //stereo_algorithm_->setPreFilterCap(63);
-        stereo_algorithm_->setUniquenessRatio(5);
-        //stereo_algorithm_->setSpeckleWindowSize(100);
-        //stereo_algorithm_->setSpeckleRange(32);
-        stereo_algorithm_->setMode(stereo_mode);
+    if (!matcher_ || matcher_->getNumDisparities() != num_disparities ||
+        matcher_->getBlockSize() != block_size) {
+        const int area = block_size * block_size;
+        matcher_ = cv::StereoSGBM::create(0, num_disparities, block_size, 8 * area, 32 * area);
+        matcher_->setUniquenessRatio(5);
     }
-    
-    cv::Mat disparity_image, disparity_image_8bit;
-    stereo_algorithm_->compute(left_image, right_image, disparity_image);
+    cv::Mat left, right, raw, disparity, intensity;
+    cv::cvtColor(eyes[0], left, cv::COLOR_BGR2GRAY);
+    cv::cvtColor(eyes[1], right, cv::COLOR_BGR2GRAY);
+    matcher_->compute(left, right, raw);
+    // StereoSGBM returns signed fixed-point values with four fractional bits.
+    raw.convertTo(disparity, CV_32F, 1.0 / 16);
+    const cv::Mat invalid = disparity <= 0;
 
-    disparity_image.convertTo(disparity_image_8bit, CV_8U, 255/(num_disparities_*256.));
-    
-    if (show_windows_)
-        imshow("disparity", disparity_image_8bit);
-    
-    cv::Mat xyz;
-    reprojectImageTo3D(disparity_image, xyz, disparity_to_depth_mapping_, true);
-    return std::make_tuple(xyz,left_image);
+    DepthFrame frame;
+    frame.color = eyes[0].isContinuous() ? eyes[0] : eyes[0].clone();
+    cv::reprojectImageTo3D(disparity, frame.xyz, reprojection_);
+    frame.xyz.setTo(cv::Scalar::all(std::numeric_limits<float>::quiet_NaN()), invalid);
+    disparity.convertTo(intensity, CV_8U, 255.0 / num_disparities);
+    cv::applyColorMap(intensity, frame.preview, cv::COLORMAP_TURBO);
+    frame.preview.setTo(cv::Scalar::all(0), invalid);
+    return frame;
 }

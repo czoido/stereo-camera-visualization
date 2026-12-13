@@ -7,84 +7,50 @@
 
 #include "opengl_camera.hpp"
 
-OpenGLCamera::OpenGLCamera(glm::vec3 position, glm::vec3 up, float yaw, float pitch) : Position(position), Front(glm::vec3(0.0f, 0.0f, -1.0f)), WorldUp(up), Yaw(yaw),Pitch(pitch), MovementSpeed(SPEED), MouseSensitivity(SENSITIVITY), Zoom(ZOOM)
-{
-    updateCameraVectors();
-}
-
-OpenGLCamera::OpenGLCamera(const OpenGLCamera& camera) : Position(camera.Position), Front(camera.Front), WorldUp(camera.WorldUp), Yaw(camera.Yaw),Pitch(camera.Pitch), MovementSpeed(camera.MovementSpeed), MouseSensitivity(camera.MouseSensitivity), Zoom(camera.Zoom) {
-    updateCameraVectors();
-}
-
-OpenGLCamera::~OpenGLCamera(void) {
-    
-}
+#include <algorithm>
+#include <cmath>
+#include <glm/gtc/matrix_transform.hpp>
 
 glm::mat4 OpenGLCamera::GetViewMatrix() const
 {
-    return glm::lookAt(Position, Position + Front, Up);
+    return glm::lookAt(Target - Front * orbitRadius, Target, Up);
+}
+
+glm::mat4 OpenGLCamera::GetProjectionMatrix(float viewportAspect, float imageAspect) const
+{
+    // Fit the image at the simulation and monocular focal length, with room to orbit.
+    const float focal = 0.75f * std::max(imageAspect, 1.0f);
+    const float fit = 0.92f * std::min(viewportAspect / imageAspect, 1.0f);
+    const float fov = 2.0f * std::atan(0.5f / (focal * fit * Zoom));
+    return glm::perspective(fov, viewportAspect, 0.01f, 1000.0f);
 }
 
 void OpenGLCamera::ProcessKeyboard(Camera_Movement direction, float deltaTime)
 {
-    float velocity = MovementSpeed * deltaTime;
-    if (direction == Camera_Movement::FORWARD)
-        Position += Front * velocity;
-    if (direction == Camera_Movement::BACKWARD)
-        Position -= Front * velocity;
-    if (direction == Camera_Movement::LEFT)
-        Position -= Right * velocity;
-    if (direction == Camera_Movement::RIGHT)
-        Position += Right * velocity;
-    if (direction == Camera_Movement::UP)
-        Position += Up * velocity;
-    if (direction == Camera_Movement::DOWN)
-        Position -= Up * velocity;
-    
-    printPos();
+    const float velocity = 0.5f * deltaTime;
+    switch (direction) {
+        case Camera_Movement::FORWARD:  Target += Front * velocity; break;
+        case Camera_Movement::BACKWARD: Target -= Front * velocity; break;
+        case Camera_Movement::LEFT:     Target -= Right * velocity; break;
+        case Camera_Movement::RIGHT:    Target += Right * velocity; break;
+        case Camera_Movement::UP:       Target += Up * velocity; break;
+        case Camera_Movement::DOWN:     Target -= Up * velocity; break;
+    }
 }
 
-void OpenGLCamera::ProcessMouseMovement(float xoffset, float yoffset, bool constrainPitch)
+void OpenGLCamera::ProcessMouseMovement(float xoffset, float yoffset)
 {
-    xoffset *= MouseSensitivity;
-    yoffset *= MouseSensitivity;
-    Yaw   += xoffset;
-    Pitch += yoffset;
-    if (constrainPitch)
-    {
-        if (Pitch > 89.0f)
-            Pitch = 89.0f;
-        if (Pitch < -89.0f)
-            Pitch = -89.0f;
-    }
-    updateCameraVectors();
+    constexpr float sensitivity = 0.2f;
+    Yaw += xoffset * sensitivity;
+    Pitch = std::clamp(Pitch + yoffset * sensitivity, -89.0f, 89.0f);
+    const float yaw = glm::radians(Yaw);
+    const float pitch = glm::radians(Pitch);
+    Front = {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)};
+    Right = glm::normalize(glm::cross(Front, glm::vec3(0.0f, 1.0f, 0.0f)));
+    Up = glm::cross(Right, Front);
 }
 
 void OpenGLCamera::ProcessMouseScroll(float yoffset)
 {
-    if (Zoom >= 1.0f && Zoom <= 45.0f)
-        Zoom -= yoffset;
-    if (Zoom <= 1.0f)
-        Zoom = 1.0f;
-    if (Zoom >= 45.0f)
-        Zoom = 45.0f;
-}
-
-void OpenGLCamera::updateCameraVectors()
-{
-    glm::vec3 front;
-    front.x = cos(glm::radians(Yaw)) * cos(glm::radians(Pitch));
-    front.y = sin(glm::radians(Pitch));
-    front.z = sin(glm::radians(Yaw)) * cos(glm::radians(Pitch));
-    Front = glm::normalize(front);
-    // Also re-calculate the Right and Up vector
-    Right = glm::normalize(glm::cross(Front, WorldUp));  // Normalize the vectors, because their length gets closer to 0 the more you look up or down which results in slower movement.
-    Up    = glm::normalize(glm::cross(Right, Front));
-}
-
-void OpenGLCamera::printPos() const {
-    std::cout << "pos: " << Position.x << "," << Position.y  << "," << Position.z << std::endl;
-    std::cout << "front: " << Front.x << "," << Front.y  << "," << Front.z << std::endl;
-    std::cout << "up: " << WorldUp.x << "," << WorldUp.y  << "," << WorldUp.z << std::endl;
-    std::cout << "yaw: " << Yaw << ", pitch: " << Pitch  << std::endl;
+    Zoom = std::clamp(Zoom * std::pow(1.1f, yoffset), 0.25f, 10.0f);
 }

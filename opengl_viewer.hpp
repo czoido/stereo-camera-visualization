@@ -5,51 +5,56 @@
 //  Created by Carlos Zoido on 09/01/2019.
 //
 
-#ifndef opengl_viewer_hpp
-#define opengl_viewer_hpp
+#pragma once
 
-#include <GL/glew.h>
-#include <GLFW/glfw3.h>
-#include <glm/glm.hpp>
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
-#include <opencv2/opencv.hpp>
+#include <filesystem>
+#include <memory>
+#include <opencv2/core.hpp>
+#include <vector>
 
-#include "opengl_shader.hpp"
 #include "opengl_camera.hpp"
+#include "opengl_shader.hpp"
+
+struct GLFWwindow;
 
 class OpenGLViewer
 {
 public:
-    OpenGLViewer(void);
-    ~OpenGLViewer(void);
-    int RenderFrame(cv::Mat camera_image,cv::Mat point_cloud);
-    void terminate();
-    bool ShouldClose() const {return glfwWindowShouldClose(window_);};
-private:
-    int CreateWindow();
-    int CreateGeometries();
-    void on_scroll(GLFWwindow* window, double xoffset, double yoffset);
-    void on_mouse(GLFWwindow* window, double xpos, double ypos);
-    void on_window_resize(GLFWwindow* window, int width, int height);
-    void ProcessInput();
-    void ShowStereoCamera(bool show) { show_stereo_camera_=show;};
-    std::unique_ptr<OpenGLCamera> camera_;
-    Shader cam_render_shader_;
-    unsigned int cam_render_texture_;
-    Shader point_cloud_shader_;
-    cv::Mat image;
-    const GLuint window_width_;
-    const GLuint window_height_;
-    GLFWwindow* window_;
-    bool first_mouse_;
-    float last_x_;
-    float last_y_;
-    unsigned int camera_quad_vbo_, camera_quad_vao_, camera_quad_ebo_;
-    unsigned int point_cloud_vao_,point_cloud_vbo_;
-    float delta_time_;
-    float last_frame_time_;
-    bool show_stereo_camera_;
-};
+    OpenGLViewer(const std::filesystem::path& resource_dir, bool stereo);
+    ~OpenGLViewer();
 
-#endif /* opengl_viewer_hpp */
+    void RenderFrame(const cv::Mat& camera_image, const cv::Mat& point_cloud,
+                     const cv::Mat& depth_preview);
+    bool ShouldClose() const;
+    int BlockSize() const { return block_size_; }
+    int NumDisparities() const { return num_disparities_; }
+
+private:
+    enum class Overlay { Off, Input, Depth };
+    struct Vertex {
+        float position[3];
+        float color[3];
+    };
+    using Window = std::unique_ptr<GLFWwindow, void (*)(GLFWwindow*)>;
+    static Window CreateWindow(bool stereo);
+    void HandleKey(int key, int action);
+    void UpdateTitle() const;
+    void ProcessInput();
+    void DrawOverlay(const cv::Mat& image, int width, int height);
+
+    // Keep the context alive until both shader programs have been destroyed.
+    Window window_;
+    Shader cam_render_shader_;
+    Shader point_cloud_shader_;
+    OpenGLCamera camera_;
+    std::vector<Vertex> vertices_;
+    unsigned int camera_quad_vao_, camera_quad_vbo_, cam_render_texture_;
+    unsigned int point_cloud_vao_, point_cloud_vbo_;
+    double last_frame_time_ = 0;
+    double last_x_ = 0, last_y_ = 0;
+    const bool stereo_;
+    Overlay overlay_ = Overlay::Off;
+    int block_size_ = 5;
+    int num_disparities_ = 48;
+    int max_disparities_ = 320;
+};
