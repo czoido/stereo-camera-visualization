@@ -60,13 +60,28 @@ jobs:
       - name: Test depth estimation and simulations
         run: ctest --preset conan-release --output-on-failure --no-tests=error
 
+      - name: Test the installed application outside the Conan environment
+        shell: bash
+        run: |
+          cmake --install build/Release --prefix build/package
+          app=./build/package/stereo-camera-visualization
+          "$app" --headless --image media/landscape.png
+          mv build/package/resources/model.onnx build/alternate.onnx
+          if "$app" --headless --image media/landscape.png >build/missing.log 2>&1; then
+            echo "The application used a model outside its installation"
+            exit 1
+          fi
+          grep -q "Missing model" build/missing.log
+          "$app" --headless --image media/landscape.png --model build/alternate.onnx
+          mv build/alternate.onnx build/package/resources/model.onnx
+
       - name: Exercise the OpenGL viewer on a virtual display
         if: runner.os == 'Linux'
         env:
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: |
-          xvfb-run -a ./build/Release/stereo-camera-visualization --simulate wave --frames 3
-          xvfb-run -a ./build/Release/stereo-camera-visualization \
+          xvfb-run -a ./build/package/stereo-camera-visualization --simulate wave --frames 3
+          xvfb-run -a ./build/package/stereo-camera-visualization \
             --video build/Release/simulation.avi --scan --wind --orbit --record build/capture
           test -s build/capture/frame-000002.png
           test ! -e build/capture/frame-000003.png
@@ -76,3 +91,7 @@ jobs:
         run: |
           conan build . --no-remote --build=missing -s:h compiler.cppstd=17 -o "&:with_viewer=False" -o "&:with_model=False"
           ctest --preset conan-release --output-on-failure --no-tests=error
+          cmake --install build/Release --prefix build/minimal
+          test ! -e build/minimal/resources/model.onnx
+          test ! -e build/minimal/resources/point_cloud.vs
+          ./build/minimal/stereo-camera-visualization --headless --simulate wave --frames 3

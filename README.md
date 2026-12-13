@@ -48,6 +48,17 @@ The ONNX Runtime packages cover x86-64 and ARM64. Intel Macs use 1.23.2 and requ
 
 Conan also verifies and caches the [quantized ONNX model](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. For simulations, calibrated stereo or a local model, append `-o "&:with_model=False"` to skip this download. Pass `--model PATH` with `--image`, `--video` or `--camera` to select a compatible file at runtime. Inference works offline.
 
+### Run without a Conan cache
+
+After building, install into an empty directory to collect the executable, shared libraries, resources and dependency licenses.
+
+```sh
+cmake --install build/Release --prefix build/package
+./build/package/stereo-camera-visualization --headless --image media/landscape.png
+```
+
+You can move the entire `build/package` directory to a compatible system with the same OS and architecture. The application locates its model, shaders and calibration files relative to the executable. Paths supplied on the command line are relative to the working directory. On Windows, append `.exe` to the executable name.
+
 ## Run the dance demo
 
 After building with the model, put [FFmpeg](https://ffmpeg.org/download.html) on your PATH. Run the first command once to download the [Conan clip](https://github.com/conan-io/examples2/blob/7dde8189b55ec05694671da9eb08a15ff6d3d111/examples/libraries/tensorflow-lite/pose-estimation/assets/dancing.mp4), verify its SHA-256 and convert it to Motion JPEG in `build/dance`. On Windows, append `.exe` to the executable name.

@@ -15,8 +15,10 @@
 #include <opencv2/videoio.hpp>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <thread>
+#include <whereami.h>
 
 namespace {
 enum class Source { Camera, Image, Video, Stereo, Simulation };
@@ -152,8 +154,20 @@ void OpenVideo(cv::VideoCapture& capture, const std::filesystem::path& path)
         throw std::runtime_error("Cannot open video " + path.string() + ". Try a Motion JPEG AVI file.");
 }
 
+std::filesystem::path ResourceDirectory()
+{
+    const int size = wai_getExecutablePath(nullptr, 0, nullptr);
+    if (size <= 0)
+        throw std::runtime_error("Cannot locate the executable");
+    std::string path(size, '\0');
+    if (wai_getExecutablePath(path.data(), size, nullptr) != size)
+        throw std::runtime_error("Cannot read the executable path");
+    return std::filesystem::u8path(path).parent_path() / "resources";
+}
+
 void Run(const Options& options)
 {
+    const auto resources = ResourceDirectory();
     std::optional<StereoSimulation> simulation;
     std::optional<StereoPairProcessor> stereo;
     std::optional<MonocularDepth> mono;
@@ -164,9 +178,14 @@ void Run(const Options& options)
         simulation.emplace(options.scene);
         stereo.emplace(StereoSimulation::focal_length, StereoSimulation::baseline);
     } else if (options.source == Source::Stereo) {
-        stereo.emplace(options.calibration.empty() ? std::filesystem::path(RESOURCE_DIR) : options.calibration);
+        stereo.emplace(options.calibration.empty() ? resources : options.calibration);
     } else {
-        mono.emplace(options.model.empty() ? std::filesystem::path(DEFAULT_MODEL) : options.model);
+        auto model = options.model;
+#ifdef WITH_MODEL
+        if (model.empty())
+            model = resources / "model.onnx";
+#endif
+        mono.emplace(model);
         if (options.source == Source::Image) {
             const auto image = cv::imread(options.input.string(), cv::IMREAD_COLOR);
             if (image.empty())
@@ -182,7 +201,7 @@ void Run(const Options& options)
 #ifdef WITH_VIEWER
     std::optional<OpenGLViewer> viewer;
     if (!options.headless)
-        viewer.emplace(RESOURCE_DIR, stereo.has_value(), options.view);
+        viewer.emplace(resources, stereo.has_value(), options.view);
     const bool recording = !options.view.record.empty();
     using Seconds = std::chrono::duration<double>;
     const auto start = std::chrono::steady_clock::now();

@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from conan import ConanFile
+from conan.errors import ConanException
 from conan.tools.build import check_min_cppstd
 from conan.tools.cmake import CMake, CMakeDeps, CMakeToolchain, cmake_layout
 from conan.tools.files import copy
@@ -36,6 +37,7 @@ class StereoCameraVisualization(ConanFile):
 
     def requirements(self):
         self.requires("opencv/4.14.0")
+        self.requires("whereami/cci.20220112")
         # The 1.24.4 macOS archive only covers Apple Silicon.
         intel_mac = self.settings.os == "Macos" and self.settings.arch == "x86_64"
         self.requires("onnxruntime-cpu/1.23.2" if intel_mac else "onnxruntime-cpu/1.24.4")
@@ -60,19 +62,32 @@ class StereoCameraVisualization(ConanFile):
         CMakeDeps(self).generate()
         toolchain = CMakeToolchain(self, generator="Ninja")
         toolchain.cache_variables["WITH_VIEWER"] = bool(self.options.with_viewer)
-        model = ""
+        toolchain.cache_variables["WITH_MODEL"] = bool(self.options.with_model)
+
+        destination = Path(self.build_folder) / self.cpp.build.bindirs[0]
         if self.options.with_model:
             resources = self.dependencies["depth-anything-v2-small"].cpp_info.resdirs[0]
-            model = (Path(resources) / "model.onnx").as_posix()
-        toolchain.cache_variables["DEPTH_MODEL"] = model
-        toolchain.generate()
+            if not copy(self, "model.onnx", resources, destination / "resources"):
+                raise ConanException("The Depth Anything package is missing model.onnx")
 
-        if self.settings.os == "Windows":
-            # Let the viewer and tests run directly, outside the Conan environment.
-            destination = Path(self.build_folder) / self.cpp.build.bindirs[0]
-            for dependency in self.dependencies.host.values():
-                for folder in dependency.cpp_info.bindirs:
-                    copy(self, "*.dll", folder, destination, keep_path=False)
+        # Install only files from the active graph when reusing a build directory.
+        libraries = []
+        licenses = []
+        for requirement, dependency in self.dependencies.host.items():
+            if not dependency.package_folder:
+                continue
+            notices = destination / "licenses" / dependency.ref.name
+            if copy(self, "*", Path(dependency.package_folder) / "licenses", notices):
+                licenses.append(notices.as_posix())
+            if requirement.run:
+                info = dependency.cpp_info.aggregated_components()
+                for folder in info.bindirs:
+                    libraries.extend(copy(self, "*.dll", folder, destination, keep_path=False))
+                for folder in info.libdirs:
+                    libraries.extend(copy(self, ["*.dylib", "*.so*"], folder, destination, keep_path=False))
+        toolchain.cache_variables["RUNTIME_LIBRARIES"] = ";".join(Path(p).as_posix() for p in libraries)
+        toolchain.cache_variables["DEPENDENCY_LICENSES"] = ";".join(licenses)
+        toolchain.generate()
 
     def build(self):
         cmake = CMake(self)
