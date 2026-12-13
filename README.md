@@ -12,7 +12,7 @@ The viewer rendered all 180 frames from [Olia Danilevich's footage on Pexels](ht
 
 Start in the repository root with a C++17 compiler, CMake 3.24 or newer and Python 3.12. The interactive viewer requires OpenGL 3.3. On Windows, install the Visual Studio 2022 C++ tools. On macOS, install the Xcode Command Line Tools.
 
-The build uses Ninja and the exact Conan commit from [conan-io/conan#20609](https://github.com/conan-io/conan/pull/20609). Keep the development version's cache separate from other Conan installations.
+The build and CI use Ninja and the stable Conan release pinned in [requirements-build.txt](requirements-build.txt). The commands below keep the Conan cache inside the project.
 
 **macOS and Linux**
 
