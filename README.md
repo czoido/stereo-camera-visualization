@@ -19,6 +19,7 @@ The build and CI use the stable Conan release pinned in [requirements-build.txt]
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
+cppstd=gnu17
 ```
 
 **Windows PowerShell**
@@ -26,6 +27,7 @@ source .venv/bin/activate
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
+$cppstd = "17"
 ```
 
 **All platforms**
@@ -33,18 +35,16 @@ py -3.12 -m venv .venv
 ```sh
 python -m pip install -r requirements-build.txt
 conan profile detect --exist-ok
-conan export recipes/onnxruntime-cpu --version=1.24.4
-conan export recipes/onnxruntime-cpu --version=1.23.2
 conan export recipes/depth-anything-v2-small
-conan build . --build=missing -s:h compiler.cppstd=17
+conan build . --build=missing -s:a compiler.cppstd=$cppstd
 ctest --preset conan-release --output-on-failure --no-tests=error
 ```
 
+The `-s:a` setting selects C++17 for both the application and its build tools. Use `gnu17` with GCC or Apple Clang and `17` with MSVC.
+
 On Linux the viewer needs X11, OpenGL and GLU development packages. To let Conan install missing system packages, append `-c tools.system.package_manager:mode=install -c tools.system.package_manager:sudo=True` to the build command. To omit the viewer and its dependencies, append `-o "&:with_viewer=False"` instead.
 
-The export commands copy the [local recipes](recipes) into your Conan cache. Run them once and whenever the recipes change. The build downloads and verifies only the [Microsoft CPU binaries](https://github.com/microsoft/onnxruntime/releases) for your target. The first build may compile OpenCV from source.
-
-The ONNX Runtime packages cover x86-64 and ARM64. Intel Macs use 1.23.2 and require macOS 13.4 or newer. Apple Silicon requires macOS 14 or newer. Apple Silicon, Linux and Windows use 1.24.4. On Linux the prebuilt libraries require glibc 2.27 or newer and libstdc++ with `GLIBCXX_3.4.22` support.
+The only [local recipe](recipes/depth-anything-v2-small) packages the depth model. Export it once and whenever it changes. The application links [ONNX Runtime 1.24.4 from ConanCenter](https://conan.io/center/recipes/onnxruntime) statically by default. Conan builds dependencies from source when compatible binaries are unavailable. The first build can take a while, especially for OpenCV and ONNX Runtime.
 
 Conan also verifies and caches the [quantized ONNX model](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. For simulations, calibrated stereo or a local model, append `-o "&:with_model=False"` to skip this download. Pass `--model PATH` with `--image`, `--video` or `--camera` to select a compatible file at runtime. Inference works offline.
 

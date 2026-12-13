@@ -38,9 +38,7 @@ class StereoCameraVisualization(ConanFile):
     def requirements(self):
         self.requires("opencv/4.14.0")
         self.requires("whereami/cci.20220112")
-        # The 1.24.4 macOS archive only covers Apple Silicon.
-        intel_mac = self.settings.os == "Macos" and self.settings.arch == "x86_64"
-        self.requires("onnxruntime-cpu/1.23.2" if intel_mac else "onnxruntime-cpu/1.24.4")
+        self.requires("onnxruntime/1.24.4")
         if self.options.with_model:
             self.requires("depth-anything-v2-small/4472b7362082", headers=False, libs=False, run=True)
         if self.options.with_viewer:
