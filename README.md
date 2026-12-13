@@ -1,8 +1,8 @@
 # Stereo Camera Visualization
 
-Turn video, photos or a webcam feed into an interactive 3D point cloud. [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) estimates depth locally on the CPU. The OpenGL viewer can orbit the scene as a sweep of light scatters the points, inspired by Radiohead's [House of Cards](https://www.youtube.com/watch?v=8nTFjVm9sTQ).
+Turn video, photos or a webcam feed into an interactive 3D point cloud. [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) estimates depth locally on the CPU. The OpenGL viewer combines an orbiting camera, luminous scan lines and gusts of wind in a style inspired by Radiohead's [House of Cards](https://www.youtube.com/watch?v=8nTFjVm9sTQ).
 
-[![A dancer rendered in cyan scan lines, with particles drifting above a blue floor](media/dance.webp)](media/dance.mp4?raw=true)
+[![Gusts of wind sweep glowing cyan particles from a dancer's silhouette](media/dance.webp)](media/dance.mp4?raw=true)
 
 **[Watch the dance demo](media/dance.mp4?raw=true)** · 7.2 seconds · 720p · 25 fps · silent
 
@@ -52,10 +52,12 @@ After building with the model, put [FFmpeg](https://ffmpeg.org/download.html) on
 
 ```sh
 cmake -P cmake/PrepareDemo.cmake
-./build/Release/stereo-camera-visualization --video build/dance/dancing.avi --scan --orbit
+./build/Release/stereo-camera-visualization --video build/dance/dancing.avi --scan --wind --orbit
 ```
 
-The camera swings from side to side and changes elevation and zoom over one loop. Press **Space** to hold the current view, drag to take control or press **G** to toggle the scan effect. Both `--scan` and `--orbit` work with all sources.
+Press **F** to toggle the wind, **G** to toggle the scan effect or **Space** to pause the camera and take control. These effects work independently with any input.
+
+The wind changes direction every 3.6 seconds. Each gust peels points off the surface. They keep moving through eddies and leave short trails as they fade. The surface fills back in from the latest frame. Wind affects the view and recordings only. The exported depth map and PLY retain the measured or estimated geometry.
 
 The built-in decoder reads Motion JPEG AVI on every platform. Other codecs depend on the local OpenCV video backend. To convert your own clip, run `ffmpeg -i input.mp4 -an -c:v mjpeg -q:v 4 build/input.avi` and pass `--video build/input.avi`.
 
@@ -64,7 +66,7 @@ The built-in decoder reads Motion JPEG AVI on every platform. Other codecs depen
 Interactive playback loops and can skip frames when inference falls behind. For a complete render, use `--record` with a new or empty directory. The viewer uses a hidden OpenGL window, so it still needs a display. It writes one 1280 × 720 PNG per frame and stops at the end of the video or the requested `--frames` limit.
 
 ```sh
-./build/Release/stereo-camera-visualization --video build/dance/dancing.avi --scan --orbit --record build/frames
+./build/Release/stereo-camera-visualization --video build/dance/dancing.avi --scan --wind --orbit --record build/frames
 ffmpeg -framerate 25 -i build/frames/frame-%06d.png -c:v libx264 -preset slow -crf 19 -pix_fmt yuv420p -movflags +faststart build/dance.mp4
 ```
 
@@ -101,6 +103,7 @@ For stereo capture, supply `--calibration DIR` with OpenCV files `intrinsics.yml
 | Left drag and scroll | Orbit the cloud and zoom |
 | Space | Start or stop the automatic orbit |
 | G | Toggle luminous scan lines and drifting particles |
+| F | Toggle wind and particle trails |
 | W/S, A/D, O/P | Move forward/back, left/right, up/down |
 | C | Cycle through the input image, depth preview and no overlay |
 | R, Esc | Reset the view or close the window |
