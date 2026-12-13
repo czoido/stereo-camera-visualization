@@ -35,6 +35,7 @@ $env:CONAN_HOME = "$PWD\build\conan-home"
 ```sh
 python -m pip install -r requirements-build.txt
 conan profile detect --exist-ok
+conan remote add point-cloud . --type=local-recipes-index --index=0
 cmake -P cmake/DownloadModel.cmake
 conan build . --build=missing -c tools.cmake.cmaketoolchain:generator=Ninja
 ctest --preset conan-release --output-on-failure
@@ -42,7 +43,7 @@ ctest --preset conan-release --output-on-failure
 
 On Linux the viewer needs X11, OpenGL and GLU development packages. To let Conan install missing system packages, append `-c tools.system.package_manager:mode=install -c tools.system.package_manager:sudo=True` to the build command. To omit the viewer and its dependencies, append `-o "&:with_viewer=False"` instead.
 
-Conan uses [conan.lock](conan.lock) for OpenCV, GLFW, GLEW, GLM and their dependencies. The first build may compile OpenCV from source. CMake looks for an installed ONNX Runtime package and otherwise downloads a SHA-256 verified CPU build from [Microsoft](https://github.com/microsoft/onnxruntime/releases). The build copies the calibration and shader files into the build tree.
+Conan uses [conan.lock](conan.lock) for OpenCV, GLFW, GLEW, GLM and ONNX Runtime. The first build may compile OpenCV from source. Register the local [recipe index](recipes) once per project cache. Its ONNX Runtime recipe verifies and packages the [Microsoft CPU binaries](https://github.com/microsoft/onnxruntime/releases) for Linux, macOS and Windows on x86-64 and ARM64.
 
 The model download verifies a pinned [quantized ONNX export](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. You can skip this step for simulations and calibrated stereo. To use a compatible local file, pass `--model PATH` with `--image`, `--video` or `--camera`. Inference needs no network access.
 

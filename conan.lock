@@ -5,6 +5,8 @@
         "xorg/system#87ea3cbfa907ff490f4ece2f5fa3dbb9%1781197504.821",
         "opengl/system#cfcf523b9d2bad75cbf377f56562634c%1762526044.744",
         "opencv/4.14.0#fcdb917439f9a7b908e5b0f798deb33a%1794486069.49",
+        "onnxruntime-cpu/1.24.4#7a00d5dbe16b1263195fb605542ddfbe%1797161215.971524",
+        "onnxruntime-cpu/1.23.2#ff094ee0709a0e677d2da6e79315feda%1797161216.150192",
         "libpng/1.6.59#4efd2c36e031c80f0bc3c0f3fecf589e%1792403059.492",
         "libjpeg/9f#8b1b89da851ad9172565c35f14e23c4c%1780476337.068",
         "glu/system#5f205c4daa8fe4f820869771146885de%1781079534.704",

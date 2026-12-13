@@ -7,8 +7,8 @@ if(WIN32)
     add_compile_definitions(NOMINMAX)
 endif()
 
-find_package(OpenCV CONFIG REQUIRED)
-include(cmake/ONNXRuntime.cmake)
+find_package(OpenCV 4 CONFIG REQUIRED)
+find_package(onnxruntime CONFIG REQUIRED)
 set(model "${CMAKE_CURRENT_SOURCE_DIR}/models/depth-anything-v2-small.onnx")
 
 add_library(depth_core depth_frame.cpp stereo_pair_processor.cpp stereo_simulation.cpp)
@@ -29,8 +29,8 @@ target_compile_definitions(stereo-camera-visualization PRIVATE
 )
 set(resources intrinsics.yml extrinsics.yml)
 if(WITH_VIEWER)
-    find_package(glfw3 CONFIG REQUIRED)
-    find_package(GLEW REQUIRED)
+    find_package(glfw3 3.4 CONFIG REQUIRED)
+    find_package(glew CONFIG REQUIRED)
     find_package(glm CONFIG REQUIRED)
     target_sources(stereo-camera-visualization PRIVATE
         opengl_camera.cpp opengl_shader.cpp opengl_viewer.cpp particle_wind.cpp)
@@ -44,11 +44,8 @@ endforeach()
 if(APPLE)
     target_link_options(stereo-camera-visualization PRIVATE
         "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
-elseif(WIN32)
-    # Both the viewer and the inference test run from the same output directory.
-    add_custom_command(TARGET depth_model POST_BUILD COMMAND
-        ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:onnxruntime::onnxruntime>
-        $<TARGET_FILE_DIR:depth_model> VERBATIM)
+    set_property(TARGET stereo-camera-visualization APPEND PROPERTY
+        LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
 endif()
 
 include(CTest)
