@@ -5,6 +5,7 @@
 #include "opengl_viewer.hpp"
 #endif
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <cmath>
@@ -31,6 +32,7 @@ struct Options {
     int frames = 0;
 #ifdef WITH_VIEWER
     bool headless = false;
+    ViewOptions view;
 #else
     bool headless = true;
 #endif
@@ -51,7 +53,14 @@ Options
   --headless                Run without a display (defaults to one frame)
   --frames N                Stop after N frames
   --output DIR              Save the last color.png, depth.png and cloud.ply
-  --help                    Show this help
+)"
+#ifdef WITH_VIEWER
+R"(  --orbit                   Move the camera automatically (Space)
+  --scan                    Render luminous scan lines and drifting particles (G)
+  --record DIR              Render a video to a new or empty folder of PNG frames
+)"
+#endif
+R"(  --help                    Show this help
 )";
 
 int ParseNumber(std::string_view value, int minimum)
@@ -100,6 +109,14 @@ Options ParseOptions(int argc, char** argv)
             options.frames = ParseNumber(value(), 1);
         } else if (arg == "--output") {
             options.output = value();
+#ifdef WITH_VIEWER
+        } else if (arg == "--orbit") {
+            options.view.orbit = true;
+        } else if (arg == "--scan") {
+            options.view.scan = true;
+        } else if (arg == "--record") {
+            options.view.record = value();
+#endif
         } else {
             throw std::invalid_argument("Unknown option: " + std::string(arg));
         }
@@ -110,12 +127,18 @@ Options ParseOptions(int argc, char** argv)
         throw std::invalid_argument("--calibration requires --stereo");
     if (!options.model.empty() && (options.source == Source::Simulation || options.source == Source::Stereo))
         throw std::invalid_argument("--model requires --camera, --video or --image");
+#ifdef WITH_VIEWER
+    if (options.headless && (options.view.orbit || options.view.scan || !options.view.record.empty()))
+        throw std::invalid_argument("--orbit, --scan and --record require the OpenGL viewer");
+    if (!options.view.record.empty() && options.source != Source::Video)
+        throw std::invalid_argument("--record requires --video");
+#endif
     if (options.headless && !options.frames)
         options.frames = 1;
     return options;
 }
 
-double OpenVideo(cv::VideoCapture& capture, const std::filesystem::path& path)
+void OpenVideo(cv::VideoCapture& capture, const std::filesystem::path& path)
 {
     // The built-in MJPEG decoder also works without a system media framework.
     if (!std::filesystem::is_regular_file(path))
@@ -123,8 +146,6 @@ double OpenVideo(cv::VideoCapture& capture, const std::filesystem::path& path)
     const bool mjpeg = path.extension() == ".avi" && capture.open(path.string(), cv::CAP_OPENCV_MJPEG);
     if (!mjpeg && !capture.open(path.string()))
         throw std::runtime_error("Cannot open video " + path.string() + ". Try a Motion JPEG AVI file.");
-    const double fps = capture.get(cv::CAP_PROP_FPS);
-    return std::isfinite(fps) && fps >= 1 && fps <= 240 ? fps : 25.0;
 }
 
 void Run(const Options& options)
@@ -134,7 +155,6 @@ void Run(const Options& options)
     std::optional<MonocularDepth> mono;
     cv::VideoCapture capture;
     const bool video = options.source == Source::Video;
-    double fps = 0;
     DepthFrame frame;
     if (options.source == Source::Simulation) {
         simulation.emplace(options.scene);
@@ -149,7 +169,7 @@ void Run(const Options& options)
                 throw std::runtime_error("Cannot read image " + options.input.string());
             frame = mono->Process(image, false);
         } else if (video) {
-            fps = OpenVideo(capture, options.input);
+            OpenVideo(capture, options.input);
         }
     }
     if ((options.source == Source::Camera || options.source == Source::Stereo) && !capture.open(options.device))
@@ -158,11 +178,28 @@ void Run(const Options& options)
 #ifdef WITH_VIEWER
     std::optional<OpenGLViewer> viewer;
     if (!options.headless)
-        viewer.emplace(RESOURCE_DIR, stereo.has_value());
+        viewer.emplace(RESOURCE_DIR, stereo.has_value(), options.view);
+    const bool recording = !options.view.record.empty();
+    using Seconds = std::chrono::duration<double>;
+    const auto start = std::chrono::steady_clock::now();
+    const auto elapsed = [&] { return Seconds(std::chrono::steady_clock::now() - start).count(); };
+    int video_index = 0;
+    double fps = 25.0;
+    double period = 10.0;
+    if (video) {
+        const double rate = capture.get(cv::CAP_PROP_FPS);
+        if (std::isfinite(rate) && rate >= 1 && rate <= 240)
+            fps = rate;
+        // Fit whole camera cycles into each pass without rushing through short clips.
+        const double duration = capture.get(cv::CAP_PROP_FRAME_COUNT) / fps;
+        if (std::isfinite(duration) && duration >= 5.0)
+            period = duration / std::max(1.0, std::round(duration / period));
+    }
+#else
+    constexpr bool recording = false;
 #endif
     int disparities = 48, block_size = 5;
     int count = 0;
-    const auto start = std::chrono::steady_clock::now();
     while (!options.frames || count < options.frames) {
         if (options.source != Source::Image) {
             cv::Mat input;
@@ -173,24 +210,32 @@ void Run(const Options& options)
                     throw std::runtime_error("Cannot read a frame from the camera");
                 if (!count)
                     throw std::runtime_error("Video contains no decodable frames");
-                if (options.frames)
+                if (options.frames || recording)
                     break;
                 OpenVideo(capture, options.input);
                 if (!capture.read(input))
                     throw std::runtime_error("Cannot restart the video");
             }
-            frame = mono ? mono->Process(input, true) : stereo->Process(input, disparities, block_size);
+            frame = mono ? mono->Process(input, options.source == Source::Camera)
+                         : stereo->Process(input, disparities, block_size);
         }
-        if (video && !options.headless)
-            std::this_thread::sleep_until(start + std::chrono::duration<double>(count / fps));
         ++count;
 #ifdef WITH_VIEWER
         if (viewer) {
-            viewer->RenderFrame(frame.color, frame.xyz, frame.preview);
+            const double seconds = video ? video_index++ / fps : elapsed();
+            if (video && !recording)
+                std::this_thread::sleep_until(start + Seconds(seconds));
+            viewer->RenderFrame(frame.color, frame.xyz, frame.preview, std::fmod(seconds / period, 1.0));
             if (viewer->ShouldClose())
                 break;
             disparities = viewer->NumDisparities();
             block_size = viewer->BlockSize();
+            // Only interactive playback can skip late frames. Exports keep every sample.
+            if (video && !recording && !options.frames) {
+                const double due = elapsed() * fps;
+                while (video_index + 1 <= due && capture.grab())
+                    ++video_index;
+            }
         }
 #endif
     }

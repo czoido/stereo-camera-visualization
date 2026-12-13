@@ -17,14 +17,20 @@
 
 struct GLFWwindow;
 
+struct ViewOptions {
+    bool orbit = false;
+    bool scan = false;
+    std::filesystem::path record;
+};
+
 class OpenGLViewer
 {
 public:
-    OpenGLViewer(const std::filesystem::path& resource_dir, bool stereo);
+    OpenGLViewer(const std::filesystem::path& resource_dir, bool stereo, const ViewOptions& options);
     ~OpenGLViewer();
 
     void RenderFrame(const cv::Mat& camera_image, const cv::Mat& point_cloud,
-                     const cv::Mat& depth_preview);
+                     const cv::Mat& depth_preview, double cycle);
     bool ShouldClose() const;
     int BlockSize() const { return block_size_; }
     int NumDisparities() const { return num_disparities_; }
@@ -34,9 +40,12 @@ private:
     struct Vertex {
         float position[3];
         float color[3];
+        float sample[2];
     };
     using Window = std::unique_ptr<GLFWwindow, void (*)(GLFWwindow*)>;
-    static Window CreateWindow(bool stereo);
+    static Window CreateWindow(bool stereo, bool recording);
+    void StopOrbit();
+    void SaveFrame(int width, int height);
     void HandleKey(int key, int action);
     void UpdateTitle() const;
     void ProcessInput();
@@ -53,6 +62,8 @@ private:
     double last_frame_time_ = 0;
     double last_x_ = 0, last_y_ = 0;
     const bool stereo_;
+    ViewOptions options_;
+    int saved_frames_ = 0;
     Overlay overlay_ = Overlay::Off;
     int block_size_ = 5;
     int num_disparities_ = 48;

@@ -9,7 +9,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+
+void OpenGLCamera::SetOrbit(double cycles)
+{
+    const double phase = glm::two_pi<double>() * cycles;
+    Target = {0.0f, 0.0f, -orbitRadius};
+    Yaw = -90.0f + 18.0f * static_cast<float>(std::sin(phase));
+    Pitch = 4.0f * static_cast<float>(std::cos(phase));
+    // Widen the view on either side as the layers separate.
+    Zoom = 0.93f + 0.055f * static_cast<float>(std::cos(2.0 * phase));
+    UpdateOrientation();
+}
 
 glm::mat4 OpenGLCamera::GetViewMatrix() const
 {
@@ -43,6 +55,11 @@ void OpenGLCamera::ProcessMouseMovement(float xoffset, float yoffset)
     constexpr float sensitivity = 0.2f;
     Yaw += xoffset * sensitivity;
     Pitch = std::clamp(Pitch + yoffset * sensitivity, -89.0f, 89.0f);
+    UpdateOrientation();
+}
+
+void OpenGLCamera::UpdateOrientation()
+{
     const float yaw = glm::radians(Yaw);
     const float pitch = glm::radians(Pitch);
     Front = {std::cos(yaw) * std::cos(pitch), std::sin(pitch), std::sin(yaw) * std::cos(pitch)};

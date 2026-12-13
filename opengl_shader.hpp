@@ -18,6 +18,7 @@ public:
     Shader& operator=(const Shader&) = delete;
 
     void use() const;
+    void setFloat(const char* name, float value) const;
     void setMat4f(const char* name, const float* matrix) const;
 
 private:

@@ -71,6 +71,11 @@ void Shader::use() const
     glUseProgram(program_);
 }
 
+void Shader::setFloat(const char* name, float value) const
+{
+    glUniform1f(glGetUniformLocation(program_, name), value);
+}
+
 void Shader::setMat4f(const char* name, const float* matrix) const
 {
     glUniformMatrix4fv(glGetUniformLocation(program_, name), 1, GL_FALSE, matrix);

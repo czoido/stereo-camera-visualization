@@ -15,15 +15,19 @@
 #include <GL/glew.h>
 #include <GLFW/glfw3.h>
 #include <glm/gtc/type_ptr.hpp>
+#include <opencv2/imgcodecs.hpp>
 
 namespace {
+constexpr int capture_width = 1280;
+constexpr int capture_height = 720;
+
 OpenGLViewer& Viewer(GLFWwindow* window)
 {
     return *static_cast<OpenGLViewer*>(glfwGetWindowUserPointer(window));
 }
 }
 
-OpenGLViewer::Window OpenGLViewer::CreateWindow(bool stereo)
+OpenGLViewer::Window OpenGLViewer::CreateWindow(bool stereo, bool recording)
 {
     if (!glfwInit())
         throw std::runtime_error("Cannot initialize GLFW. Use --headless without a display.");
@@ -32,7 +36,11 @@ OpenGLViewer::Window OpenGLViewer::CreateWindow(bool stereo)
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GLFW_TRUE);
-    Window window(glfwCreateWindow(stereo ? 960 : 1024, stereo ? 720 : 640, "Point cloud", nullptr, nullptr),
+    if (recording) {
+        glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+        glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
+    }
+    Window window(glfwCreateWindow(stereo ? 960 : capture_width, capture_height, "Point cloud", nullptr, nullptr),
                   [](GLFWwindow* handle) {
                       glfwDestroyWindow(handle);
                       glfwTerminate();
@@ -46,16 +54,22 @@ OpenGLViewer::Window OpenGLViewer::CreateWindow(bool stereo)
     if (glewInit() != GLEW_OK)
         throw std::runtime_error("Cannot initialize GLEW.");
 
-    glfwSwapInterval(1);
+    glfwSwapInterval(recording ? 0 : 1);
+    glfwPollEvents();
     return window;
 }
 
-OpenGLViewer::OpenGLViewer(const std::filesystem::path& resource_dir, bool stereo)
-    : window_(CreateWindow(stereo)),
+OpenGLViewer::OpenGLViewer(const std::filesystem::path& resource_dir, bool stereo, const ViewOptions& options)
+    : window_(CreateWindow(stereo, !options.record.empty())),
       cam_render_shader_(resource_dir / "camera_render.vs", resource_dir / "camera_render.fs"),
       point_cloud_shader_(resource_dir / "point_cloud.vs", resource_dir / "point_cloud.fs"),
-      stereo_(stereo)
+      stereo_(stereo), options_(options)
 {
+    if (!options_.record.empty()) {
+        std::filesystem::create_directories(options_.record);
+        if (!std::filesystem::is_empty(options_.record))
+            throw std::runtime_error("Choose an empty recording directory: " + options_.record.string());
+    }
     glfwSetWindowUserPointer(window_.get(), this);
     glfwSetMouseButtonCallback(window_.get(), [](GLFWwindow* window, int button, int action, int) {
         if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
@@ -67,11 +81,13 @@ OpenGLViewer::OpenGLViewer(const std::filesystem::path& resource_dir, bool stere
         if (glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) != GLFW_PRESS)
             return;
         auto& viewer = Viewer(window);
+        viewer.StopOrbit();
         viewer.camera_.ProcessMouseMovement(x - viewer.last_x_, viewer.last_y_ - y);
         viewer.last_x_ = x;
         viewer.last_y_ = y;
     });
     glfwSetScrollCallback(window_.get(), [](GLFWwindow* window, double, double y) {
+        Viewer(window).StopOrbit();
         Viewer(window).camera_.ProcessMouseScroll(y);
     });
     glfwSetKeyCallback(window_.get(), [](GLFWwindow* window, int key, int, int action, int) {
@@ -112,6 +128,9 @@ OpenGLViewer::OpenGLViewer(const std::filesystem::path& resource_dir, bool stere
     glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                           reinterpret_cast<void*>(offsetof(Vertex, color)));
     glEnableVertexAttribArray(1);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, sample)));
+    glEnableVertexAttribArray(2);
     glBlendFunc(GL_ONE, GL_ONE);
     last_frame_time_ = glfwGetTime();
 }
@@ -139,8 +158,17 @@ void OpenGLViewer::UpdateTitle() const
     char title[160];
     const char* preview = overlay_ == Overlay::Input ? "input" :
                           overlay_ == Overlay::Depth ? "depth" : "off";
-    std::snprintf(title, sizeof(title), "%s | Drag to orbit | Preview %s (C) | Reset (R)", mode, preview);
+    std::snprintf(title, sizeof(title), "%s | Orbit %s (Space) | Scan %s (G) | Preview %s (C) | Reset (R)",
+                  mode, options_.orbit ? "on" : "off", options_.scan ? "on" : "off", preview);
     glfwSetWindowTitle(window_.get(), title);
+}
+
+void OpenGLViewer::StopOrbit()
+{
+    if (options_.orbit) {
+        options_.orbit = false;
+        UpdateTitle();
+    }
 }
 
 void OpenGLViewer::HandleKey(int key, int action)
@@ -153,7 +181,20 @@ void OpenGLViewer::HandleKey(int key, int action)
             glfwSetWindowShouldClose(window_.get(), GLFW_TRUE);
             return;
         case GLFW_KEY_R:
+            StopOrbit();
             camera_ = OpenGLCamera{};
+            return;
+        case GLFW_KEY_SPACE:
+            if (action == GLFW_PRESS) {
+                options_.orbit = !options_.orbit;
+                UpdateTitle();
+            }
+            return;
+        case GLFW_KEY_G:
+            if (action == GLFW_PRESS) {
+                options_.scan = !options_.scan;
+                UpdateTitle();
+            }
             return;
         case GLFW_KEY_C:
             if (action == GLFW_PRESS) {
@@ -182,8 +223,10 @@ void OpenGLViewer::ProcessInput()
     const float elapsed = static_cast<float>(std::min(now - last_frame_time_, 0.1));
     last_frame_time_ = now;
     const auto move = [&](int key, Camera_Movement direction) {
-        if (glfwGetKey(window_.get(), key) == GLFW_PRESS)
+        if (glfwGetKey(window_.get(), key) == GLFW_PRESS) {
+            StopOrbit();
             camera_.ProcessKeyboard(direction, elapsed);
+        }
     };
     move(GLFW_KEY_W, Camera_Movement::FORWARD);
     move(GLFW_KEY_S, Camera_Movement::BACKWARD);
@@ -208,8 +251,20 @@ void OpenGLViewer::DrawOverlay(const cv::Mat& image, int width, int height)
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 }
 
+void OpenGLViewer::SaveFrame(int width, int height)
+{
+    cv::Mat pixels(height, width, CV_8UC3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, width, height, GL_BGR, GL_UNSIGNED_BYTE, pixels.data);
+    cv::flip(pixels, pixels, 0);
+    char name[32];
+    std::snprintf(name, sizeof(name), "frame-%06d.png", saved_frames_++);
+    if (!cv::imwrite((options_.record / name).string(), pixels))
+        throw std::runtime_error("Cannot write frame " + std::string(name));
+}
+
 void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point_cloud,
-                               const cv::Mat& depth_preview)
+                               const cv::Mat& depth_preview, double cycle)
 {
     if (stereo_) {
         max_disparities_ = std::clamp((camera_image.cols - 16) / 16 * 16, 16, 320);
@@ -219,9 +274,18 @@ void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point
         }
     }
     ProcessInput();
+    if (options_.orbit)
+        camera_.SetOrbit(cycle);
     int width, height;
     glfwGetFramebufferSize(window_.get(), &width, &height);
-    if (width == 0 || height == 0) {
+    if (!options_.record.empty()) {
+        // A Retina framebuffer can change scale between creation and the first swap.
+        // Draw and read back the same physical rectangle throughout the recording.
+        if (width < capture_width || height < capture_height)
+            throw std::runtime_error("Recording requires a 1280x720 framebuffer");
+        width = capture_width;
+        height = capture_height;
+    } else if (width == 0 || height == 0) {
         glfwWaitEventsTimeout(0.1);
         return;
     }
@@ -237,7 +301,9 @@ void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point
                 continue;
 
             const auto& bgr = colors[x];
-            vertices_.push_back({{p[0], -p[1], -p[2]}, {bgr[2] / 255.f, bgr[1] / 255.f, bgr[0] / 255.f}});
+            vertices_.push_back({{p[0], -p[1], -p[2]},
+                                 {bgr[2] / 255.f, bgr[1] / 255.f, bgr[0] / 255.f},
+                                 {float(x), float(y)}});
         }
     }
 
@@ -248,17 +314,20 @@ void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point
     const auto projection = camera_.GetProjectionMatrix(float(width) / height, float(camera_image.cols) / camera_image.rows);
     point_cloud_shader_.setMat4f("projection", glm::value_ptr(projection));
     point_cloud_shader_.setMat4f("view", glm::value_ptr(camera_.GetViewMatrix()));
-    point_cloud_shader_.setMat4f("model", glm::value_ptr(glm::mat4(1.0f)));
+    point_cloud_shader_.setFloat("scanCycle", options_.scan ? static_cast<float>(cycle) : -1.0f);
+    point_cloud_shader_.setFloat("rows", static_cast<float>(camera_image.rows));
     glBindVertexArray(point_cloud_vao_);
     glBindBuffer(GL_ARRAY_BUFFER, point_cloud_vbo_);
     glBufferData(GL_ARRAY_BUFFER, vertices_.size() * sizeof(Vertex), vertices_.data(), GL_STREAM_DRAW);
     const float scale = std::min(float(width) / camera_image.cols, float(height) / camera_image.rows);
-    glPointSize(std::max(1.0f, scale * 0.75f));
+    glPointSize(std::max(1.0f, scale * (options_.scan ? 1.65f : 0.75f)));
     glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(vertices_.size()));
     glDisable(GL_BLEND);
     if (overlay_ != Overlay::Off)
         DrawOverlay(overlay_ == Overlay::Input ? camera_image : depth_preview, width, height);
 
+    if (!options_.record.empty())
+        SaveFrame(width, height);
     glfwSwapBuffers(window_.get());
     glfwPollEvents();
 }

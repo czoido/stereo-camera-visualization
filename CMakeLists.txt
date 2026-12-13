@@ -52,6 +52,18 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    if(WITH_VIEWER)
+        add_executable(orbit_test tests/orbit_test.cpp opengl_camera.cpp)
+        target_include_directories(orbit_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        target_compile_features(orbit_test PRIVATE cxx_std_17)
+        target_link_libraries(orbit_test PRIVATE glm::glm)
+        add_test(NAME camera_orbit COMMAND orbit_test)
+        add_test(NAME reject_headless_recording COMMAND stereo-camera-visualization
+            --video simulation.avi --headless --record frames)
+        set_tests_properties(reject_headless_recording PROPERTIES
+            PASS_REGULAR_EXPRESSION "require the OpenGL viewer")
+    endif()
+
     add_executable(stereo_test tests/stereo_test.cpp)
     target_link_libraries(stereo_test PRIVATE depth_core)
     target_compile_definitions(stereo_test PRIVATE RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/resources")
