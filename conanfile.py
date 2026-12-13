@@ -42,7 +42,7 @@ class StereoCameraVisualization(ConanFile):
     def generate(self):
         CMakeDeps(self).generate()
         toolchain = CMakeToolchain(self)
-        toolchain.variables["WITH_VIEWER"] = bool(self.options.with_viewer)
+        toolchain.cache_variables["WITH_VIEWER"] = bool(self.options.with_viewer)
         toolchain.generate()
 
     def build(self):

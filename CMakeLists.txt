@@ -44,9 +44,10 @@ if(APPLE)
     target_link_options(stereo-camera-visualization PRIVATE
         "LINKER:-sectcreate,__TEXT,__info_plist,${CMAKE_CURRENT_SOURCE_DIR}/Info.plist")
 elseif(WIN32)
-    add_custom_command(TARGET stereo-camera-visualization POST_BUILD COMMAND
+    # Both the viewer and the inference test run from the same output directory.
+    add_custom_command(TARGET depth_model POST_BUILD COMMAND
         ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:onnxruntime::onnxruntime>
-        $<TARGET_FILE_DIR:stereo-camera-visualization> VERBATIM)
+        $<TARGET_FILE_DIR:depth_model> VERBATIM)
 endif()
 
 include(CTest)

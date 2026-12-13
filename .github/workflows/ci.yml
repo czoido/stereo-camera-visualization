@@ -1,0 +1,65 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Conan and Ninja
+        run: |
+          python -m pip install -r requirements-build.txt
+          conan --version
+          conan profile detect --exist-ok
+
+      - name: Install software rendering tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri
+
+      - uses: actions/cache@v5
+        id: packages
+        with:
+          path: ${{ runner.temp }}/conan-packages.tgz
+          key: conan-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('conanfile.py', 'conan.lock', 'requirements-build.txt', '.github/workflows/ci.yml') }}
+
+      - name: Restore Conan binaries
+        if: steps.packages.outputs.cache-hit == 'true'
+        run: conan cache restore "${{ runner.temp }}/conan-packages.tgz"
+
+      - name: Download and verify the depth model
+        run: cmake -P cmake/DownloadModel.cmake
+
+      - name: Build with the viewer
+        run: >-
+          conan build . --build=missing
+          -c tools.cmake.cmaketoolchain:generator=Ninja
+          -c tools.system.package_manager:mode=install
+          -c tools.system.package_manager:sudo=True
+
+      - name: Save Conan binaries
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: conan cache save "*:*" --no-source --file "${{ runner.temp }}/conan-packages.tgz"
+
+      - name: Test depth estimation and simulations
+        run: ctest --preset conan-release --output-on-failure --no-tests=error
+
+      - name: Exercise the OpenGL viewer on a virtual display
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a ./build/Release/stereo-camera-visualization --simulate wave --frames 3

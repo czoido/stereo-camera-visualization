@@ -1,0 +1,18 @@
+{
+    "version": "0.5",
+    "requires": [
+        "zlib/1.4#f51abf05ab684e2283b6d4c1243b624f%1793979742.583",
+        "xorg/system#87ea3cbfa907ff490f4ece2f5fa3dbb9%1781197504.821",
+        "opengl/system#cfcf523b9d2bad75cbf377f56562634c%1762526044.744",
+        "opencv/4.14.0#fcdb917439f9a7b908e5b0f798deb33a%1794486069.49",
+        "libpng/1.6.59#4efd2c36e031c80f0bc3c0f3fecf589e%1792403059.492",
+        "libjpeg/9f#8b1b89da851ad9172565c35f14e23c4c%1780476337.068",
+        "glu/system#5f205c4daa8fe4f820869771146885de%1781079534.704",
+        "glm/1.0.3#debeffa033a21e12074ba5e361989c90%1782474723.712",
+        "glfw/3.4#41cc24c744dc4c80571f5dd10dcd9cda%1732635892.515",
+        "glew/2.2.0#f95d83ad421bb2a8e7e486c841f7a2d1%1785405378.317"
+    ],
+    "build_requires": [],
+    "python_requires": [],
+    "config_requires": []
+}
