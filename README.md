@@ -12,14 +12,13 @@ The viewer rendered all 180 frames from [Olia Danilevich's footage on Pexels](ht
 
 Start in the repository root with a C++17 compiler, CMake 3.24 or newer and Python 3.12. The interactive viewer requires OpenGL 3.3. On Windows, install the Visual Studio 2022 C++ tools. On macOS, install the Xcode Command Line Tools.
 
-The build and CI use Ninja and the stable Conan release pinned in [requirements-build.txt](requirements-build.txt). The commands below keep the Conan cache inside the project.
+The build and CI use the stable Conan release pinned in [requirements-build.txt](requirements-build.txt). Conan provides Ninja and the dependencies listed in [conan.lock](conan.lock).
 
 **macOS and Linux**
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-export CONAN_HOME="$PWD/build/conan-home"
 ```
 
 **Windows PowerShell**
@@ -27,7 +26,6 @@ export CONAN_HOME="$PWD/build/conan-home"
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
-$env:CONAN_HOME = "$PWD\build\conan-home"
 ```
 
 **All platforms**
@@ -35,17 +33,18 @@ $env:CONAN_HOME = "$PWD\build\conan-home"
 ```sh
 python -m pip install -r requirements-build.txt
 conan profile detect --exist-ok
-conan remote add point-cloud . --type=local-recipes-index --index=0
-cmake -P cmake/DownloadModel.cmake
-conan build . --build=missing -c tools.cmake.cmaketoolchain:generator=Ninja
-ctest --preset conan-release --output-on-failure
+conan export recipes/onnxruntime-cpu --version=1.24.4
+conan export recipes/onnxruntime-cpu --version=1.23.2
+conan export recipes/depth-anything-v2-small
+conan build . --build=missing
+ctest --preset conan-release --output-on-failure --no-tests=error
 ```
 
 On Linux the viewer needs X11, OpenGL and GLU development packages. To let Conan install missing system packages, append `-c tools.system.package_manager:mode=install -c tools.system.package_manager:sudo=True` to the build command. To omit the viewer and its dependencies, append `-o "&:with_viewer=False"` instead.
 
-Conan uses [conan.lock](conan.lock) for OpenCV, GLFW, GLEW, GLM and ONNX Runtime. The first build may compile OpenCV from source. Register the local [recipe index](recipes) once per project cache. Its ONNX Runtime recipe verifies and packages the [Microsoft CPU binaries](https://github.com/microsoft/onnxruntime/releases) for Linux, macOS and Windows on x86-64 and ARM64.
+The export commands copy the [local recipes](recipes) into your Conan cache. Run them once and whenever the recipes change. The build downloads and verifies only the [Microsoft CPU binaries](https://github.com/microsoft/onnxruntime/releases) for your target. Intel Macs use ONNX Runtime 1.23.2. Apple Silicon, Linux and Windows use 1.24.4. The first build may compile OpenCV from source.
 
-The model download verifies a pinned [quantized ONNX export](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. You can skip this step for simulations and calibrated stereo. To use a compatible local file, pass `--model PATH` with `--image`, `--video` or `--camera`. Inference needs no network access.
+Conan also verifies and caches the [quantized ONNX model](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. For simulations, calibrated stereo or a local model, append `-o "&:with_model=False"` to skip this download. Pass `--model PATH` with `--image`, `--video` or `--camera` to select a compatible file at runtime. Inference works offline.
 
 ## Run the dance demo
 
@@ -126,6 +125,6 @@ Headless runs process one frame by default. With a viewer, `--frames N` closes t
 
 ## Development
 
-After editing C++ sources, run `cmake --build --preset conan-release` and `ctest --preset conan-release --output-on-failure` in the activated environment. Rerun the Conan build after changing dependencies, build options or downloading the model for the first time.
+After editing C++ sources, run `cmake --build --preset conan-release` and `ctest --preset conan-release --output-on-failure`. Rerun the Conan build after changing dependencies or build options.
 
-[GitHub Actions](.github/workflows/ci.yml) builds on Linux, macOS and Windows. The tests cover simulated depths, calibration, invalid inputs, model inference, video decoding, camera motion and exports. The Linux job also records a synthetic clip under Xvfb with software rendering. Tests do not download the dance footage.
+[GitHub Actions](.github/workflows/ci.yml) builds on Linux, macOS and Windows. The tests cover simulated depths, calibration, invalid inputs, model inference, video decoding, camera motion and exports. The Linux job also records a synthetic clip under Xvfb with software rendering and tests a build without the viewer or the default model. Tests do not download the dance footage.

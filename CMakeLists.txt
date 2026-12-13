@@ -9,7 +9,10 @@ endif()
 
 find_package(OpenCV 4 CONFIG REQUIRED)
 find_package(onnxruntime CONFIG REQUIRED)
-set(model "${CMAKE_CURRENT_SOURCE_DIR}/models/depth-anything-v2-small.onnx")
+set(DEPTH_MODEL "" CACHE FILEPATH "Default Depth Anything V2 Small ONNX model")
+if(DEPTH_MODEL AND NOT EXISTS "${DEPTH_MODEL}")
+    message(FATAL_ERROR "Missing depth model: ${DEPTH_MODEL}")
+endif()
 
 add_library(depth_core depth_frame.cpp stereo_pair_processor.cpp stereo_simulation.cpp)
 target_compile_features(depth_core PUBLIC cxx_std_17)
@@ -24,7 +27,7 @@ target_link_libraries(depth_model PUBLIC opencv_imgproc onnxruntime::onnxruntime
 add_executable(stereo-camera-visualization main.cpp)
 target_link_libraries(stereo-camera-visualization PRIVATE depth_core depth_model opencv_videoio)
 target_compile_definitions(stereo-camera-visualization PRIVATE
-    DEFAULT_MODEL="${model}"
+    DEFAULT_MODEL="${DEPTH_MODEL}"
     RESOURCE_DIR="${CMAKE_CURRENT_BINARY_DIR}/resources"
 )
 set(resources intrinsics.yml extrinsics.yml)
@@ -78,13 +81,12 @@ if(BUILD_TESTING)
     target_link_libraries(export_test PRIVATE depth_core)
     add_test(NAME export_files COMMAND export_test)
 
-    add_executable(monocular_test tests/monocular_test.cpp)
-    target_link_libraries(monocular_test PRIVATE depth_model depth_core)
-    add_test(NAME monocular_depth COMMAND monocular_test "${model}")
-    set_tests_properties(monocular_depth PROPERTIES SKIP_RETURN_CODE 77)
-
     set(sample "${CMAKE_CURRENT_SOURCE_DIR}/media/landscape.png")
-    if(EXISTS "${model}")
+    if(DEPTH_MODEL)
+        add_executable(monocular_test tests/monocular_test.cpp)
+        target_link_libraries(monocular_test PRIVATE depth_model depth_core)
+        add_test(NAME monocular_depth COMMAND monocular_test "${DEPTH_MODEL}")
+
         add_test(NAME image_to_cloud COMMAND stereo-camera-visualization
             --headless --image "${sample}" --output sample-output)
         add_executable(video_fixture tests/video_fixture.cpp)

@@ -8,8 +8,8 @@
 int main(int argc, char** argv)
 {
     if (argc != 2 || !std::filesystem::is_regular_file(argv[1])) {
-        std::cout << "Download the model with cmake -P cmake/DownloadModel.cmake to test inference.\n";
-        return 77;
+        std::cerr << "Expected an ONNX model file for the inference test.\n";
+        return 1;
     }
     try {
         MonocularDepth model(argv[1]);

@@ -38,9 +38,10 @@ std::vector<float> PrepareInput(const cv::Mat& image, cv::Size size)
 MonocularDepth::MonocularDepth(const std::filesystem::path& model)
     : session_(nullptr)
 {
+    if (model.empty())
+        throw std::runtime_error("No default model configured. Supply --model PATH.");
     if (!std::filesystem::is_regular_file(model))
-        throw std::runtime_error("Missing model " + model.string() +
-                                 ". Run cmake -P cmake/DownloadModel.cmake or supply --model PATH.");
+        throw std::runtime_error("Missing model " + model.string() + ". Supply --model PATH.");
     Ort::SessionOptions options;
     options.SetIntraOpNumThreads(4);
     session_ = Ort::Session(environment_, model.c_str(), options);

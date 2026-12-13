@@ -19,12 +19,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Set up Conan and Ninja
+      - name: Set up Conan
         run: |
           python -m pip install -r requirements-build.txt
           conan --version
           conan profile detect --exist-ok
-          conan remote add point-cloud . --type=local-recipes-index --index=0
 
       - name: Install software rendering tools
         if: runner.os == 'Linux'
@@ -42,13 +41,15 @@ jobs:
         if: steps.packages.outputs.cache-hit == 'true'
         run: conan cache restore "${{ runner.temp }}/conan-packages.tgz"
 
-      - name: Download and verify the depth model
-        run: cmake -P cmake/DownloadModel.cmake
+      - name: Export local Conan recipes
+        run: |
+          conan export recipes/onnxruntime-cpu --version=1.24.4
+          conan export recipes/onnxruntime-cpu --version=1.23.2
+          conan export recipes/depth-anything-v2-small
 
       - name: Build with the viewer
         run: >-
           conan build . --build=missing
-          -c tools.cmake.cmaketoolchain:generator=Ninja
           -c tools.system.package_manager:mode=install
           -c tools.system.package_manager:sudo=True
 
@@ -69,3 +70,9 @@ jobs:
             --video build/Release/simulation.avi --scan --wind --orbit --record build/capture
           test -s build/capture/frame-000002.png
           test ! -e build/capture/frame-000003.png
+
+      - name: Build and test without the viewer or model
+        if: runner.os == 'Linux'
+        run: |
+          conan build . --no-remote --build=missing -o "&:with_viewer=False" -o "&:with_model=False"
+          ctest --preset conan-release --output-on-failure --no-tests=error
