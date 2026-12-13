@@ -1,10 +1,12 @@
 # Stereo Camera Visualization
 
-Turn a photo or an ordinary webcam feed into an interactive 3D point cloud. [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) runs locally on the CPU. The OpenGL viewer draws the points with a cyan tint inspired by Radiohead's [House of Cards](https://www.youtube.com/watch?v=8nTFjVm9sTQ).
+Turn video, photos or a webcam feed into an interactive 3D point cloud. [Depth Anything V2 Small](https://huggingface.co/depth-anything/Depth-Anything-V2-Small) estimates depth locally on the CPU. The OpenGL viewer can orbit the scene as a sweep of light scatters the points, inspired by Radiohead's [House of Cards](https://www.youtube.com/watch?v=8nTFjVm9sTQ).
 
-![A tilted point cloud of a sunset over layered hills, with its relative depth map in the corner](media/point-cloud.jpg)
+[![A dancer rendered in cyan scan lines, with particles drifting above a blue floor](media/dance.webp)](media/dance.mp4?raw=true)
 
-This view uses only [one image](media/landscape.png). Drag to orbit and press **C** twice to see the depth map. Monocular depth is relative. Its scale can change between frames, so use it for visualization and avoid interpreting the coordinates as meters.
+**[Watch the dance demo](media/dance.mp4?raw=true)** · 7.2 seconds · 720p · 25 fps · silent
+
+The viewer rendered all 180 frames from [Olia Danilevich's footage on Pexels](https://www.pexels.com/video/street-girl-dancing-dance-4540332/), as credited in the [Conan example](https://blog.conan.io/2023/05/11/tensorflow-lite-cpp-mobile-ml-guide.html#fnref:1). The source footage is covered by the [Pexels License](https://www.pexels.com/license/) and [terms of service](https://www.pexels.com/terms-of-service/). The repository includes the rendered video and its animated preview. The source clip stays in your local build directory.
 
 ## Build
 
@@ -42,11 +44,35 @@ On Linux the viewer needs X11, OpenGL and GLU development packages. To let Conan
 
 Conan uses [conan.lock](conan.lock) for OpenCV, GLFW, GLEW, GLM and their dependencies. The first build may compile OpenCV from source. CMake looks for an installed ONNX Runtime package and otherwise downloads a SHA-256 verified CPU build from [Microsoft](https://github.com/microsoft/onnxruntime/releases). The build copies the calibration and shader files into the build tree.
 
-The model download verifies a pinned [quantized ONNX export](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. You can skip this step for simulations and calibrated stereo. To use a compatible local file, pass `--model PATH` with `--image` or `--camera`. Inference needs no network access.
+The model download verifies a pinned [quantized ONNX export](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. You can skip this step for simulations and calibrated stereo. To use a compatible local file, pass `--model PATH` with `--image`, `--video` or `--camera`. Inference needs no network access.
 
-## Run
+## Run the dance demo
 
-Try the included image first, then replace the path with a photo or use your webcam. On Windows, append `.exe` to the executable name.
+After building with the model, put [FFmpeg](https://ffmpeg.org/download.html) on your PATH. Run the first command once to download the [Conan clip](https://github.com/conan-io/examples2/blob/7dde8189b55ec05694671da9eb08a15ff6d3d111/examples/libraries/tensorflow-lite/pose-estimation/assets/dancing.mp4), verify its SHA-256 and convert it to Motion JPEG in `build/dance`. On Windows, append `.exe` to the executable name.
+
+```sh
+cmake -P cmake/PrepareDemo.cmake
+./build/Release/stereo-camera-visualization --video build/dance/dancing.avi --scan --orbit
+```
+
+The camera swings from side to side and changes elevation and zoom over one loop. Press **Space** to hold the current view, drag to take control or press **G** to toggle the scan effect. Both `--scan` and `--orbit` work with all sources.
+
+The built-in decoder reads Motion JPEG AVI on every platform. Other codecs depend on the local OpenCV video backend. To convert your own clip, run `ffmpeg -i input.mp4 -an -c:v mjpeg -q:v 4 build/input.avi` and pass `--video build/input.avi`.
+
+### Record a video
+
+Interactive playback loops and can skip frames when inference falls behind. For a complete render, use `--record` with a new or empty directory. The viewer uses a hidden OpenGL window, so it still needs a display. It writes one 1280 × 720 PNG per frame and stops at the end of the video or the requested `--frames` limit.
+
+```sh
+./build/Release/stereo-camera-visualization --video build/dance/dancing.avi --scan --orbit --record build/frames
+ffmpeg -framerate 25 -i build/frames/frame-%06d.png -c:v libx264 -preset slow -crf 19 -pix_fmt yuv420p -movflags +faststart build/dance.mp4
+```
+
+Use the source frame rate when encoding other videos. The camera follows video time, so slower rendering does not change the recorded motion.
+
+## Other inputs
+
+Try the [included landscape](media/landscape.png) and press **C** twice to see [its depth map](media/point-cloud.jpg). Monocular depth is relative. Its scale can change between frames, so avoid interpreting the coordinates as meters.
 
 ```sh
 ./build/Release/stereo-camera-visualization --image media/landscape.png
@@ -58,6 +84,7 @@ Choose one source. Running without arguments starts the landscape simulation wit
 | Source | Behavior |
 | --- | --- |
 | `--image PATH` | Estimate depth once from a JPEG or PNG and explore it interactively. |
+| `--video PATH` | Reconstruct a point cloud for each video frame. |
 | `--camera INDEX` | Process a single webcam stream at a reduced inference resolution. |
 | `--simulate layers` | Animate a landscape with four known depths from 0.8 to 4 meters. |
 | `--simulate wave` | Reconstruct an undulating surface from a textured stereo pair. |
@@ -72,6 +99,8 @@ For stereo capture, supply `--calibration DIR` with OpenCV files `intrinsics.yml
 | Input | Action |
 | --- | --- |
 | Left drag and scroll | Orbit the cloud and zoom |
+| Space | Start or stop the automatic orbit |
+| G | Toggle luminous scan lines and drifting particles |
 | W/S, A/D, O/P | Move forward/back, left/right, up/down |
 | C | Cycle through the input image, depth preview and no overlay |
 | R, Esc | Reset the view or close the window |
@@ -95,4 +124,4 @@ Headless runs process one frame by default. With a viewer, `--frames N` closes t
 
 After editing C++ sources, run `cmake --build --preset conan-release` and `ctest --preset conan-release --output-on-failure` in the activated environment. Rerun the Conan build after changing dependencies, build options or downloading the model for the first time.
 
-[GitHub Actions](.github/workflows/ci.yml) builds on Linux, macOS and Windows. The tests cover simulated depths, calibration, invalid inputs, model inference and exports. The Linux job also runs the viewer under Xvfb with software rendering.
+[GitHub Actions](.github/workflows/ci.yml) builds on Linux, macOS and Windows. The tests cover simulated depths, calibration, invalid inputs, model inference, video decoding, camera motion and exports. The Linux job also records a synthetic clip under Xvfb with software rendering. Tests do not download the dance footage.
