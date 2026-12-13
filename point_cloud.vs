@@ -3,6 +3,7 @@
 layout (location = 0) in vec3 aPos;
 layout (location = 1) in vec3 aCol;
 layout (location = 2) in vec2 aPixel;
+layout (location = 3) in float aOpacity;
 
 out vec3 vertexColor;
 
@@ -52,5 +53,6 @@ void main()
         surface = mix(surface, floorLight * falloff, ground);
         vertexColor = surface * lines * (0.7 + seed * 0.6);
     }
+    vertexColor *= aOpacity;
     gl_Position = projection * view * vec4(position, 1.0);
 }

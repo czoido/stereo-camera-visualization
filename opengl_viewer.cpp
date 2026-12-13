@@ -9,6 +9,7 @@
 #include "depth_frame.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
 #include <stdexcept>
@@ -131,6 +132,9 @@ OpenGLViewer::OpenGLViewer(const std::filesystem::path& resource_dir, bool stere
     glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                           reinterpret_cast<void*>(offsetof(Vertex, sample)));
     glEnableVertexAttribArray(2);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                          reinterpret_cast<void*>(offsetof(Vertex, opacity)));
+    glEnableVertexAttribArray(3);
     glBlendFunc(GL_ONE, GL_ONE);
     last_frame_time_ = glfwGetTime();
 }
@@ -158,8 +162,9 @@ void OpenGLViewer::UpdateTitle() const
     char title[160];
     const char* preview = overlay_ == Overlay::Input ? "input" :
                           overlay_ == Overlay::Depth ? "depth" : "off";
-    std::snprintf(title, sizeof(title), "%s | Orbit %s (Space) | Scan %s (G) | Preview %s (C) | Reset (R)",
-                  mode, options_.orbit ? "on" : "off", options_.scan ? "on" : "off", preview);
+    std::snprintf(title, sizeof(title), "%s | Orbit %s (Space) | Scan %s (G) | Wind %s (F) | Preview %s (C) | Reset (R)",
+                  mode, options_.orbit ? "on" : "off", options_.scan ? "on" : "off",
+                  options_.wind ? "on" : "off", preview);
     glfwSetWindowTitle(window_.get(), title);
 }
 
@@ -193,6 +198,13 @@ void OpenGLViewer::HandleKey(int key, int action)
         case GLFW_KEY_G:
             if (action == GLFW_PRESS) {
                 options_.scan = !options_.scan;
+                UpdateTitle();
+            }
+            return;
+        case GLFW_KEY_F:
+            if (action == GLFW_PRESS) {
+                options_.wind = !options_.wind;
+                wind_.Clear();
                 UpdateTitle();
             }
             return;
@@ -264,8 +276,9 @@ void OpenGLViewer::SaveFrame(int width, int height)
 }
 
 void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point_cloud,
-                               const cv::Mat& depth_preview, double cycle)
+                               const cv::Mat& depth_preview, double seconds, double period)
 {
+    const double cycle = std::fmod(seconds / period, 1.0);
     if (stereo_) {
         max_disparities_ = std::clamp((camera_image.cols - 16) / 16 * 16, 16, 320);
         if (num_disparities_ > max_disparities_) {
@@ -290,6 +303,8 @@ void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point
         return;
     }
 
+    if (options_.wind)
+        wind_.Advance(seconds);
     vertices_.clear();
     vertices_.reserve(point_cloud.total());
     for (int y = 0; y < point_cloud.rows; ++y) {
@@ -301,9 +316,23 @@ void OpenGLViewer::RenderFrame(const cv::Mat& camera_image, const cv::Mat& point
                 continue;
 
             const auto& bgr = colors[x];
-            vertices_.push_back({{p[0], -p[1], -p[2]},
-                                 {bgr[2] / 255.f, bgr[1] / 255.f, bgr[0] / 255.f},
-                                 {float(x), float(y)}});
+            const glm::vec3 position(p[0], -p[1], -p[2]);
+            const glm::vec3 color(bgr[2] / 255.f, bgr[1] / 255.f, bgr[0] / 255.f);
+            const glm::vec2 pixel(x, y);
+            const float opacity = options_.wind ? wind_.Emit(position, color, pixel) : 1.0f;
+            if (opacity > 0)
+                vertices_.push_back({position, color, pixel, opacity});
+        }
+    }
+    for (const auto& p : wind_.Particles()) {
+        vertices_.push_back({p.position, p.color, p.pixel, p.opacity});
+        // Approximate a short exposure with a fading trail along the velocity.
+        for (int i = 1; i <= 3; ++i) {
+            const float offset = 0.005f * i;
+            if (offset > p.age)
+                break;
+            vertices_.push_back({p.position - p.velocity * offset, p.color, p.pixel,
+                                 p.opacity * (4 - i) * 0.18f});
         }
     }
 

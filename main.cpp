@@ -57,6 +57,7 @@ Options
 #ifdef WITH_VIEWER
 R"(  --orbit                   Move the camera automatically (Space)
   --scan                    Render luminous scan lines and drifting particles (G)
+  --wind                    Blow particles off the cloud in gusts (F)
   --record DIR              Render a video to a new or empty folder of PNG frames
 )"
 #endif
@@ -114,6 +115,8 @@ Options ParseOptions(int argc, char** argv)
             options.view.orbit = true;
         } else if (arg == "--scan") {
             options.view.scan = true;
+        } else if (arg == "--wind") {
+            options.view.wind = true;
         } else if (arg == "--record") {
             options.view.record = value();
 #endif
@@ -128,8 +131,9 @@ Options ParseOptions(int argc, char** argv)
     if (!options.model.empty() && (options.source == Source::Simulation || options.source == Source::Stereo))
         throw std::invalid_argument("--model requires --camera, --video or --image");
 #ifdef WITH_VIEWER
-    if (options.headless && (options.view.orbit || options.view.scan || !options.view.record.empty()))
-        throw std::invalid_argument("--orbit, --scan and --record require the OpenGL viewer");
+    if (options.headless && (options.view.orbit || options.view.scan ||
+                             options.view.wind || !options.view.record.empty()))
+        throw std::invalid_argument("--orbit, --scan, --wind and --record require the OpenGL viewer");
     if (!options.view.record.empty() && options.source != Source::Video)
         throw std::invalid_argument("--record requires --video");
 #endif
@@ -225,7 +229,7 @@ void Run(const Options& options)
             const double seconds = video ? video_index++ / fps : elapsed();
             if (video && !recording)
                 std::this_thread::sleep_until(start + Seconds(seconds));
-            viewer->RenderFrame(frame.color, frame.xyz, frame.preview, std::fmod(seconds / period, 1.0));
+            viewer->RenderFrame(frame.color, frame.xyz, frame.preview, seconds, period);
             if (viewer->ShouldClose())
                 break;
             disparities = viewer->NumDisparities();

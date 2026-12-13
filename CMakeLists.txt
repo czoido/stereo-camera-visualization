@@ -32,7 +32,8 @@ if(WITH_VIEWER)
     find_package(glfw3 CONFIG REQUIRED)
     find_package(GLEW REQUIRED)
     find_package(glm CONFIG REQUIRED)
-    target_sources(stereo-camera-visualization PRIVATE opengl_camera.cpp opengl_shader.cpp opengl_viewer.cpp)
+    target_sources(stereo-camera-visualization PRIVATE
+        opengl_camera.cpp opengl_shader.cpp opengl_viewer.cpp particle_wind.cpp)
     target_link_libraries(stereo-camera-visualization PRIVATE glfw GLEW::GLEW glm::glm)
     target_compile_definitions(stereo-camera-visualization PRIVATE WITH_VIEWER)
     list(APPEND resources point_cloud.vs point_cloud.fs camera_render.vs camera_render.fs)
@@ -58,6 +59,13 @@ if(BUILD_TESTING)
         target_compile_features(orbit_test PRIVATE cxx_std_17)
         target_link_libraries(orbit_test PRIVATE glm::glm)
         add_test(NAME camera_orbit COMMAND orbit_test)
+
+        add_executable(wind_test tests/wind_test.cpp particle_wind.cpp)
+        target_include_directories(wind_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        target_compile_features(wind_test PRIVATE cxx_std_17)
+        target_link_libraries(wind_test PRIVATE glm::glm)
+        add_test(NAME particle_wind COMMAND wind_test)
+
         add_test(NAME reject_headless_recording COMMAND stereo-camera-visualization
             --video simulation.avi --headless --record frames)
         set_tests_properties(reject_headless_recording PROPERTIES

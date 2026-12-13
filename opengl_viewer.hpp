@@ -14,12 +14,14 @@
 
 #include "opengl_camera.hpp"
 #include "opengl_shader.hpp"
+#include "particle_wind.hpp"
 
 struct GLFWwindow;
 
 struct ViewOptions {
     bool orbit = false;
     bool scan = false;
+    bool wind = false;
     std::filesystem::path record;
 };
 
@@ -30,7 +32,7 @@ public:
     ~OpenGLViewer();
 
     void RenderFrame(const cv::Mat& camera_image, const cv::Mat& point_cloud,
-                     const cv::Mat& depth_preview, double cycle);
+                     const cv::Mat& depth_preview, double seconds, double period);
     bool ShouldClose() const;
     int BlockSize() const { return block_size_; }
     int NumDisparities() const { return num_disparities_; }
@@ -38,9 +40,10 @@ public:
 private:
     enum class Overlay { Off, Input, Depth };
     struct Vertex {
-        float position[3];
-        float color[3];
-        float sample[2];
+        glm::vec3 position;
+        glm::vec3 color;
+        glm::vec2 sample;
+        float opacity;
     };
     using Window = std::unique_ptr<GLFWwindow, void (*)(GLFWwindow*)>;
     static Window CreateWindow(bool stereo, bool recording);
@@ -56,6 +59,7 @@ private:
     Shader cam_render_shader_;
     Shader point_cloud_shader_;
     OpenGLCamera camera_;
+    ParticleWind wind_;
     std::vector<Vertex> vertices_;
     unsigned int camera_quad_vao_, camera_quad_vbo_, cam_render_texture_;
     unsigned int point_cloud_vao_, point_cloud_vbo_;
