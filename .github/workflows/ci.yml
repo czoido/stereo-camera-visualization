@@ -25,6 +25,10 @@ jobs:
           conan --version
           conan profile detect --exist-ok
 
+      - name: Enable the Apple Clang compatibility policy
+        if: runner.os == 'macOS'
+        run: conan config install ./conan
+
       - name: Install software rendering tools
         if: runner.os == 'Linux'
         run: |
@@ -35,7 +39,7 @@ jobs:
         id: packages
         with:
           path: ${{ runner.temp }}/conan-packages.tgz
-          key: conan-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('conanfile.py', 'conan.lock', 'recipes/**', 'requirements-build.txt', '.github/workflows/ci.yml') }}
+          key: conan-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('conanfile.py', 'conan.lock', 'conan/**', 'recipes/**', 'requirements-build.txt', '.github/workflows/ci.yml') }}
 
       - name: Restore Conan binaries
         if: steps.packages.outputs.cache-hit == 'true'

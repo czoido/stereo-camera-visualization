@@ -32,6 +32,8 @@ $cppstd = "17"
 
 **All platforms**
 
+On Apple Silicon with Apple Clang 21, the [optional compatibility rule](#reuse-conancenter-binaries-on-apple-silicon) can save a source build of ONNX Runtime. Enable it before detecting the profile.
+
 ```sh
 python -m pip install -r requirements-build.txt
 conan profile detect --exist-ok
@@ -47,6 +49,19 @@ On Linux the viewer needs X11, OpenGL and GLU development packages. To let Conan
 The only [local recipe](recipes/depth-anything-v2-small) packages the depth model. Export it once and whenever it changes. The application links [ONNX Runtime 1.24.4 from ConanCenter](https://conan.io/center/recipes/onnxruntime) statically by default. Conan builds dependencies from source when compatible binaries are unavailable. The first build can take a while, especially for OpenCV and ONNX Runtime.
 
 Conan also verifies and caches the [quantized ONNX model](https://huggingface.co/onnx-community/depth-anything-v2-small/tree/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx) of about 27 MB. For simulations, calibrated stereo or a local model, append `-o "&:with_model=False"` to skip this download. Pass `--model PATH` with `--image`, `--video` or `--camera` to select a compatible file at runtime. Inference works offline.
+
+### Reuse ConanCenter binaries on Apple Silicon
+
+The [compatibility plugin](conan/extensions/plugins/compatibility/compatibility.py) lets Apple Clang 21 use the Apple Clang 17 binaries for ONNX Runtime and nine of its dependencies. It applies only to static Release packages for macOS ARM64, with `gnu17` and libc++ for C++ code. Conan still looks for an exact match first and uses the detected compiler for source builds.
+
+To opt in, run these commands after installing Conan and before `conan profile detect`. Use a project-local cache because installing a plugin replaces the compatibility policy in the selected Conan home.
+
+```sh
+export CONAN_HOME="$PWD/build/conan-home"
+conan config install ./conan
+```
+
+In a new shell, set the same `CONAN_HOME` before running Conan. The lockfile pins zlib 1.3.2, libcurl 8.18.0, Boost 1.89.0 and the Eigen recipe revision used by the ConanCenter binary. Check binary availability when updating these dependencies.
 
 ### Run without a Conan cache
 
