@@ -1,0 +1,99 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2022]
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Set up Conan
+        run: |
+          python -m pip install -r requirements-build.txt
+          conan --version
+          conan profile detect --exist-ok
+
+      - name: Enable the Apple Clang compatibility policy
+        if: runner.os == 'macOS'
+        run: conan config install ./conan
+
+      - name: Install software rendering tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri
+
+      - uses: actions/cache@v5
+        id: packages
+        with:
+          path: ${{ runner.temp }}/conan-packages.tgz
+          key: conan-${{ matrix.os }}-${{ runner.arch }}-${{ hashFiles('conanfile.py', 'conan.lock', 'conan/**', 'recipes/**', 'requirements-build.txt', '.github/workflows/ci.yml') }}
+
+      - name: Restore Conan binaries
+        if: steps.packages.outputs.cache-hit == 'true'
+        run: conan cache restore "${{ runner.temp }}/conan-packages.tgz"
+
+      - name: Export the depth model recipe
+        run: conan export recipes/depth-anything-v2-small
+
+      - name: Build with the viewer
+        run: >-
+          conan build . --build=missing
+          -s:a compiler.cppstd=${{ runner.os == 'Windows' && '17' || 'gnu17' }}
+          -c tools.system.package_manager:mode=install
+          -c tools.system.package_manager:sudo=True
+
+      - name: Save Conan binaries
+        if: steps.packages.outputs.cache-hit != 'true'
+        run: conan cache save "*:*" --no-source --file "${{ runner.temp }}/conan-packages.tgz"
+
+      - name: Test depth estimation and simulations
+        run: ctest --preset conan-release --output-on-failure --no-tests=error
+
+      - name: Test the installed application outside the Conan environment
+        shell: bash
+        run: |
+          cmake --install build/Release --prefix build/package
+          app=./build/package/stereo-camera-visualization
+          "$app" --headless --image media/landscape.png
+          mv build/package/resources/model.onnx build/alternate.onnx
+          if "$app" --headless --image media/landscape.png >build/missing.log 2>&1; then
+            echo "The application used a model outside its installation"
+            exit 1
+          fi
+          grep -q "Missing model" build/missing.log
+          "$app" --headless --image media/landscape.png --model build/alternate.onnx
+          mv build/alternate.onnx build/package/resources/model.onnx
+
+      - name: Exercise the OpenGL viewer on a virtual display
+        if: runner.os == 'Linux'
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: |
+          xvfb-run -a ./build/package/stereo-camera-visualization --simulate wave --frames 3
+          xvfb-run -a ./build/package/stereo-camera-visualization \
+            --video build/Release/simulation.avi --scan --wind --orbit --record build/capture
+          test -s build/capture/frame-000002.png
+          test ! -e build/capture/frame-000003.png
+
+      - name: Build and test without the viewer or model
+        if: runner.os == 'Linux'
+        run: |
+          conan build . --no-remote --build=missing -s:a compiler.cppstd=gnu17 -o "&:with_viewer=False" -o "&:with_model=False"
+          ctest --preset conan-release --output-on-failure --no-tests=error
+          cmake --install build/Release --prefix build/minimal
+          test ! -e build/minimal/resources/model.onnx
+          test ! -e build/minimal/resources/point_cloud.vs
+          ./build/minimal/stereo-camera-visualization --headless --simulate wave --frames 3

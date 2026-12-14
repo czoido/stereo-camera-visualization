@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
 	<key>NSCameraUsageDescription</key>
-	<string>stereo-visualization</string>
+	<string>Use the selected camera to generate a 3D point cloud locally.</string>
 </dict>
 </plist>
